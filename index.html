@@ -735,8 +735,15 @@ async function readRun(runId) {
 async function connectWallet(expected, roleLabel) {
   if (!window.ethereum) throw new Error("MetaMask not detected. Open this page in a browser with the MetaMask extension, " + roleLabel + " account active.");
   liveLog("Requesting accounts from MetaMask…");
-  const accounts = await rpc("eth_requestAccounts", []);
-  liveAccount = (accounts[0] || "").toLowerCase();
+  let accounts = await rpc("eth_requestAccounts", []);
+  const expectedLower = expected.toLowerCase();
+  if (!accounts.some(a => a.toLowerCase() === expectedLower)) {
+    liveLog("Connected wallet " + ((accounts[0] || "none").toLowerCase()) + " is not the " + roleLabel + " wallet " + expected + ". Opening the MetaMask account picker — select " + expected + " there.");
+    await rpc("wallet_requestPermissions", [{ eth_accounts: {} }]);
+    accounts = await rpc("eth_requestAccounts", []);
+  }
+  liveAccount = (accounts.find(a => a.toLowerCase() === expectedLower) || accounts[0] || "").toLowerCase();
+  if (liveAccount !== expectedLower) throw new Error("Connected wallet " + liveAccount + " is still not the " + roleLabel + " wallet " + expected + " after the MetaMask account picker. Stopped safely — nothing was signed or revealed. Click again and select " + expected + " in the picker.");
   try { await rpc("wallet_switchEthereumChain", [{ chainId: "0x61" }]); }
   catch (e) {
     if (e && e.code === 4902) await rpc("wallet_addEthereumChain", [{ chainId: "0x61", chainName: "BNB Smart Chain Testnet",
@@ -746,7 +753,7 @@ async function connectWallet(expected, roleLabel) {
   }
   const chain = await rpc("eth_chainId", []);
   if (chain !== "0x61") throw new Error("Wallet is not on BSC Testnet (chain 97). Stopped.");
-  if (liveAccount !== expected.toLowerCase()) throw new Error("Connected wallet " + liveAccount + " is not the " + roleLabel + " wallet " + expected + ". Switch account in MetaMask (including this site's connected account) and retry.");
+  if (liveAccount !== expectedLower) throw new Error("Connected wallet " + liveAccount + " is still not the " + roleLabel + " wallet " + expected + " after the MetaMask account picker. Stopped safely — nothing was signed or revealed. Click again and select " + expected + " in the picker.");
   const bal = BigInt(await rpc("eth_getBalance", [liveAccount, "latest"]));
   document.getElementById("walletPill").textContent = displayWallet(liveAccount);
   liveLog("Connected " + roleLabel + " wallet " + liveAccount + " · balance " + (Number(bal) / 1e18) + " tBNB · BSC Testnet (97).");
