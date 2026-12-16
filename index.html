@@ -149,9 +149,9 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
       <h2 id="liveTitle">Live BSC Testnet Action</h2>
       <p class="sub" id="liveIntro">Requires MetaMask with the employer wallet on BSC testnet (chain 97) and tBNB for gas. Test tokens only — no real funds. Every transaction or decryption signature is approved in your wallet; this page never asks for a seed phrase or private key.</p>
       <div id="accountChooser" style="display:none">
-        <p class="sub" style="font-size:13px">MetaMask returned more than one permitted account, so nobody is logged in yet. Choose the wallet to log in with — each account is labeled with its role, the dashboard applies that role automatically, and your choice is remembered for this browser session:</p>
+        <p class="sub" style="font-size:13px" id="accountChooserIntro">Choose the wallet to log in with — each permitted account is labeled with its role:</p>
         <div class="live-actions" id="accountChooserList"></div>
-        <div class="live-actions"><button class="btn" id="accountChooserCancel">Cancel — stay logged out</button></div>
+        <div class="live-actions"><button class="btn" id="accountChooserRefresh">↻ Refresh permitted accounts</button><button class="btn" id="accountChooserCancel">Cancel — stay logged out</button></div>
       </div>
       <div id="salaryForm">
         <div class="live-grid" id="salaryGrid"></div>
@@ -755,7 +755,10 @@ const DEFAULT_LIVE_INTRO = document.getElementById("liveIntro").textContent;
 function openLive(title, form) {
   document.getElementById("liveTitle").textContent = title;
   if (form !== "accounts") document.getElementById("liveIntro").textContent = DEFAULT_LIVE_INTRO;
-  document.getElementById("accountChooser").style.display = form === "accounts" ? "block" : "none";
+  // Never show the chooser before its options are rendered (live bug: an
+  // empty panel with only Cancel). showAccountChooser reveals it after
+  // building the role-labeled option buttons.
+  document.getElementById("accountChooser").style.display = "none";
   document.getElementById("salaryForm").style.display = form === true || form === "salary" ? "block" : "none";
   document.getElementById("topupForm").style.display = form === "topup" ? "block" : "none";
   livePanel.classList.add("open");
@@ -1049,19 +1052,32 @@ function clearConnected() {
 // first, so Employee 1 login silently became employer). With >1 account the page
 // must never log in by itself: show this in-page, role-labeled chooser and wait
 // for an explicit pick. The pick is saved in sessionStorage for this session.
+let explicitAccountPicker = false;
 function showAccountChooser(accounts) {
   const unique = [...new Map(accounts.map(a => [String(a).toLowerCase(), String(a).toLowerCase()])).values()];
+  explicitAccountPicker = true;
   openLive("Choose Account to Log In", "accounts");
-  document.getElementById("liveIntro").textContent = "MetaMask returned " + unique.length + " permitted accounts, so nobody is logged in yet — the first account is never picked for you. Choose your wallet below; its role is detected automatically (employer wallet = HR Admin / Employer, roster wallet = Employee with your own slip only, any other wallet = Public Observer) and remembered for this browser session. No signature or gas is needed just to log in.";
+  const single = unique.length === 1;
+  document.getElementById("liveIntro").textContent = single
+    ? "MetaMask currently permits only ONE account for this site, shown below with its role. Nobody is logged in or switched until you click it. To log in with a different wallet (for example an employee account), permit that account too: in the MetaMask account picker / connected-sites permissions for this site, tick/select the other account as well and confirm, then click \u201cRefresh permitted accounts\u201d below — every permitted account will appear here, labeled by role. No signature or gas is needed just to log in."
+    : "MetaMask permits " + unique.length + " accounts for this site. Nobody is logged in or switched until you pick one below — the first account and any earlier session choice are never picked for you. Each option is labeled with its role (employer wallet = HR Admin / Employer, roster wallet = Employee with your own slip only, any other wallet = Public Observer) and your pick is remembered for this browser session. No signature or gas is needed just to log in.";
+  document.getElementById("accountChooserIntro").textContent = single
+    ? "Only one permitted account — click it to log in, or permit another account in MetaMask and refresh:"
+    : "Choose the wallet to log in with — each permitted account is labeled with its role:";
+  const saved = getSessionAccount();
   const list = document.getElementById("accountChooserList");
   list.innerHTML = "";
   unique.forEach(addr => {
     const b = document.createElement("button");
     b.className = "btn";
     b.dataset.account = addr;
+    const marks = [];
+    if (connectedWallet === addr) marks.push("currently logged in");
+    else if (saved === addr) marks.push("last used this session");
     b.title = "Log in as " + addr + " (" + roleLabelFor(addr) + ")";
-    b.textContent = short(addr) + " · " + roleLabelFor(addr);
+    b.textContent = short(addr) + " · " + roleLabelFor(addr) + (marks.length ? " (" + marks.join(", ") + ")" : "");
     b.addEventListener("click", () => {
+      explicitAccountPicker = false;
       document.getElementById("accountChooser").style.display = "none";
       setConnected(addr);
       liveLog("🔓 Logged in as " + connectedWallet + " — role detected: " + roleLabelFor(connectedWallet) + ". Choice saved for this session.");
@@ -1069,35 +1085,45 @@ function showAccountChooser(accounts) {
     });
     list.appendChild(b);
   });
-  liveLog("MetaMask returned " + unique.length + " permitted accounts — choose one above to log in. Nobody is logged in until you pick.");
+  document.getElementById("accountChooserCancel").textContent = connectedWallet
+    ? "Cancel — keep current account" : "Cancel — stay logged out";
+  // Reveal only now that every option button exists.
+  document.getElementById("accountChooser").style.display = "block";
+  liveLog("MetaMask permits " + unique.length + " account(s) for this site — choose one above. No login or switch happens until you pick." +
+    (single ? " Only one account is permitted; permit another account in MetaMask and click Refresh permitted accounts to see it here." : ""));
 }
 async function loginWallet() {
-  openLive("Connect Wallet / Login", "accounts");
-  document.getElementById("liveIntro").textContent = "Pick your wallet. The dashboard detects your role automatically: the employer wallet gets HR Admin / Employer, a roster wallet gets Employee (your own slip only), any other wallet gets Public Observer. If MetaMask permits more than one account, you choose between them here — the first account is never picked for you. No signature or gas is needed just to log in; decryption and transactions still ask for approval in your wallet.";
-  liveLogEl.textContent = "Requesting accounts from MetaMask…";
+  // Explicit Connect/Switch: the saved session choice must never skip the
+  // picker. Always ask MetaMask for permission first (so accounts that are
+  // not permitted yet can be ticked), then ALWAYS show every permitted
+  // account, role-labeled, and wait for an explicit pick — even when only
+  // one account is permitted (live bug: empty panel, then silent employer
+  // auto-login).
+  explicitAccountPicker = true;
+  openLive(connectedWallet ? "Switch Account" : "Connect Wallet / Login", "accounts");
+  document.getElementById("accountChooserList").innerHTML = "";
+  document.getElementById("liveIntro").textContent = "Opening the MetaMask account picker. Tick every account you may log in with (employer and/or employee), confirm, then choose between the permitted accounts here — each is labeled with its role and nobody is logged in until you pick. No signature or gas is needed just to log in.";
+  liveLogEl.textContent = "Requesting account permission from MetaMask…";
   if (!window.ethereum) {
+    explicitAccountPicker = false;
     liveLog("❌ MetaMask not detected. Open this page in a browser with the MetaMask extension to log in.");
     showToast("MetaMask not detected — login needs the MetaMask extension.");
     return;
   }
   try {
-    // Switching while already logged in: let MetaMask offer accounts that are
-    // not permitted yet. Fresh login: requestAccounts is enough and, when it
-    // returns several permitted accounts, the in-page chooser decides.
-    if (connectedWallet) await rpc("wallet_requestPermissions", [{ eth_accounts: {} }]);
+    await rpc("wallet_requestPermissions", [{ eth_accounts: {} }]);
     const accounts = await rpc("eth_requestAccounts", []);
-    if (!accounts.length) throw new Error("MetaMask returned no account. Unlock MetaMask, select an account, and try again.");
-    if (accounts.length > 1) { showAccountChooser(accounts); return; }
-    document.getElementById("accountChooser").style.display = "none";
-    setConnected(accounts[0]);
-    liveLog("🔓 Logged in as " + connectedWallet + " — role detected: " + roleLabelFor(connectedWallet) + ". Choice saved for this session.");
-    showToast("Logged in: " + short(connectedWallet) + " · " + roleLabelFor(connectedWallet));
+    if (!accounts.length) throw new Error("MetaMask returned no account. Unlock MetaMask, permit an account for this site, and try again.");
+    showAccountChooser(accounts);
   } catch (e) {
+    explicitAccountPicker = false;
+    document.getElementById("accountChooser").style.display = "none";
     liveLog("❌ Login stopped:\n" + errDetail(e) + "\nNothing was signed and no role was changed.");
     showToast("Login stopped — see the live log for the exact error.");
   }
 }
 async function disconnectWallet() {
+  explicitAccountPicker = false;
   try { if (window.ethereum) await rpc("wallet_revokePermissions", [{ eth_accounts: {} }]); } catch (_) {}
   document.getElementById("accountChooser").style.display = "none";
   clearConnected();
@@ -1105,14 +1131,21 @@ async function disconnectWallet() {
 }
 document.getElementById("connectWalletBtn").addEventListener("click", loginWallet);
 document.getElementById("disconnectWalletBtn").addEventListener("click", disconnectWallet);
+document.getElementById("accountChooserRefresh").addEventListener("click", loginWallet);
 document.getElementById("accountChooserCancel").addEventListener("click", () => {
+  explicitAccountPicker = false;
   document.getElementById("accountChooser").style.display = "none";
   livePanel.classList.remove("open");
-  if (!connectedWallet) { role = "observer"; document.getElementById("roleSelect").value = role; renderRole(); }
+  if (connectedWallet) { showToast("Switch cancelled — still logged in as " + short(connectedWallet) + " · " + roleLabelFor(connectedWallet) + "."); return; }
+  role = "observer"; document.getElementById("roleSelect").value = role; renderRole();
   showToast("Staying logged out — viewing as Public Observer. Use Connect Wallet / Login any time.");
 });
 if (window.ethereum && typeof window.ethereum.on === "function") {
   window.ethereum.on("accountsChanged", accounts => {
+    // While the user explicitly opened Connect/Switch, accountsChanged (fired
+    // by the MetaMask picker itself) must not log anyone in — neither the
+    // first account nor the saved session choice may defeat the picker.
+    if (explicitAccountPicker) return;
     const list = (accounts || []).map(a => String(a).toLowerCase());
     if (!list.length) {
       if (connectedWallet) { clearConnected(); showToast("Wallet disconnected in MetaMask — viewing as Public Observer."); }
