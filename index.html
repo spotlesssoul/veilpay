@@ -97,10 +97,16 @@ ul.plain li:first-child{border-top:none}
 .kv:first-of-type{border-top:none}
 .kv span:first-child{color:var(--muted)}
 footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid var(--line);padding-top:16px}
-@media(max-width:980px){.app{grid-template-columns:1fr}aside{flex-direction:row;flex-wrap:wrap;align-items:center}
+.live-panel{display:none}.live-panel.open{display:block}
+.live-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0}
+.live-grid label{color:var(--muted);font-size:13px}.live-grid input{display:block;width:100%;margin-top:6px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:10px 12px;font-size:14px}
+.live-actions{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+#liveLog{white-space:pre-wrap;word-break:break-word;background:#0f1208;border:1px solid rgba(240,185,11,.35);color:#e8dcb0;border-radius:12px;padding:14px 16px;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;max-height:340px;overflow:auto}
+@media(max-width:980px){.live-grid{grid-template-columns:1fr}} @media(max-width:980px){.app{grid-template-columns:1fr}aside{flex-direction:row;flex-wrap:wrap;align-items:center}
   nav{flex-direction:row;flex-wrap:wrap}nav button{width:auto}.side-foot{margin:0}.cards,.grid2{grid-template-columns:1fr}
   table{display:block;overflow-x:auto;white-space:nowrap}}
 </style>
+<script type="importmap">{"imports":{"viem":"https://esm.sh/viem@2.58.13","viem/":"https://esm.sh/viem@2.58.13/","viem/accounts":"https://esm.sh/viem@2.58.13/accounts","viem/actions":"https://esm.sh/viem@2.58.13/actions","viem/chains":"https://esm.sh/viem@2.58.13/chains","viem/ens":"https://esm.sh/viem@2.58.13/ens","viem/nonce":"https://esm.sh/viem@2.58.13/nonce","viem/siwe":"https://esm.sh/viem@2.58.13/siwe","viem/utils":"https://esm.sh/viem@2.58.13/utils","viem/window":"https://esm.sh/viem@2.58.13/window"}}</script>
 </head>
 <body>
 <div class="app">
@@ -136,6 +142,20 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
 
     <div class="banner" id="roleBanner"></div>
 
+    <section class="panel live-panel" id="livePanel" aria-live="polite">
+      <h2 id="liveTitle">Live BSC Testnet Action</h2>
+      <p class="sub" id="liveIntro">Requires MetaMask with the employer wallet on BSC testnet (chain 97) and tBNB for gas. Test tokens only — no real funds. Every transaction or decryption signature is approved in your wallet; this page never asks for a seed phrase or private key.</p>
+      <div id="salaryForm">
+        <div class="live-grid" id="salaryGrid"></div>
+        <p class="sub" style="font-size:13px">One encrypted salary per roster employee, including locally added employees. Run #01 claimed 9 of the vault's 10 cUSDCMock, so keep a new claimable run at or below the remaining 1 cUSDCMock unless the vault is topped up first. If an earlier attempt left an open run, this resumes it and only submits missing salaries.</p>
+        <div class="live-actions">
+          <button class="btn primary" id="confirmRunBtn">Connect Employer Wallet &amp; Run Payroll</button>
+          <button class="btn" id="cancelRunBtn">Cancel</button>
+        </div>
+      </div>
+      <div id="liveLog">Ready.</div>
+    </section>
+
     <!-- VIEW 1: DASHBOARD -->
     <div class="view active" id="view-dashboard">
       <div class="head-row">
@@ -152,8 +172,8 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
       <section class="cards">
         <div class="card">
           <div class="label">🔒 Encrypted Company Vault</div>
-          <div class="row"><div class="big">•••••• 🔒</div>
-            <button class="mini decrypt-total-btn">👁 How Total Decryption Works</button></div>
+          <div class="row"><div class="big"><span class="total-value">••••••</span> 🔒</div>
+            <button class="mini decrypt-total-btn">👁 Decrypt Total (Wallet)</button></div>
           <div class="foot">Funded with 10 cUSDCMock (encrypted wrap) · Contract
             <a class="mono" href="https://testnet.bscscan.com/address/0x2d78729d1a2f65927dd535f67d09d71d0fcedcb5" target="_blank" rel="noopener">0x2d78…dcb5</a></div>
         </div>
@@ -199,15 +219,30 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
           <p class="sub">Manage encrypted employee allocations (<span class="mono">euint64</span>) and individual pay slips</p>
         </div>
         <div>
-          <button class="btn" disabled title="Demo console — roster is fixed to the verified Run #01 snapshot">+ Add Employee</button>
+          <button class="btn" id="addEmployeeBtn" title="Add an employee wallet and salary to the local roster for the next payroll run">+ Add Employee</button>
           <button class="btn" id="exportBtn">⬇ Export Encrypted CSV</button>
         </div>
       </div>
 
+      <section class="panel live-panel" id="addEmployeePanel">
+        <h2>Add Employee</h2>
+        <p class="sub">Saved only in this browser (local roster state) until the next Run Batch Payroll submits the encrypted salary on-chain. The salary below is plaintext in this form/local storage — never put a real salary here before encryption; use testnet demo amounts.</p>
+        <div class="live-grid">
+          <label>Label (optional, off-chain only)<input id="newEmpLabel" placeholder="Employee 4"></label>
+          <label>Wallet address<input id="newEmpWallet" placeholder="0x…" autocomplete="off"></label>
+          <label>Salary (cUSDCMock)<input id="newEmpSalary" inputmode="decimal" placeholder="0.1"></label>
+        </div>
+        <div class="live-actions">
+          <button class="btn primary" id="confirmAddEmployeeBtn">Add to Roster (Local)</button>
+          <button class="btn" id="cancelAddEmployeeBtn">Cancel</button>
+        </div>
+        <p class="sub" id="addEmployeeMsg" style="font-size:13px"></p>
+      </section>
+
       <section class="panel">
         <div class="tabs" role="tablist">
-          <button class="active" data-tab="all">All Staff (3)</button>
-          <button data-tab="claimed">Claimed (3)</button>
+          <button class="active" data-tab="all" id="tabAll">All Staff (3)</button>
+          <button data-tab="claimed" id="tabClaimed">Claimed (3)</button>
         </div>
         <div class="tools">
           <input id="search" type="search" placeholder="Search by wallet address or label…" aria-label="Search by wallet">
@@ -231,7 +266,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
           <p class="sub">Homomorphic batch execution history and verifiable BSC testnet transaction trail</p>
         </div>
         <div>
-          <button class="btn primary" disabled title="Run #01 already finalized on BSC testnet">⟳ Run Batch Payroll</button>
+          <button class="btn primary" id="runBatchBtn" title="Connect the employer wallet and run a new encrypted payroll batch on BSC testnet (tBNB gas required)">⟳ Run Batch Payroll</button>
         </div>
       </div>
 
@@ -243,8 +278,8 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
         </div>
         <div class="card">
           <div class="label">∑ Encrypted Batch Total</div>
-          <div class="row"><div class="big">•••••• 🔒</div>
-            <button class="mini decrypt-total-btn">👁 How Total Decryption Works</button></div>
+          <div class="row"><div class="big"><span class="total-value">••••••</span> 🔒</div>
+            <button class="mini decrypt-total-btn">👁 Decrypt Total (Wallet)</button></div>
           <div class="foot">Summed on-chain via <span class="mono">FHE.add</span> on <span class="mono">euint64</span> ciphertexts</div>
         </div>
         <div class="card">
@@ -276,8 +311,8 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
       <section class="cards">
         <div class="card">
           <div class="label">🔒 Encrypted Vault Balance</div>
-          <div class="row"><div class="big">•••••• 🔒</div>
-            <button class="mini decrypt-total-btn">👁 How Total Decryption Works</button></div>
+          <div class="row"><div class="big"><span class="total-value">••••••</span> 🔒</div>
+            <button class="mini decrypt-total-btn">👁 Decrypt Total (Wallet)</button></div>
           <div class="foot">Remaining confidential balance sealed in <span class="mono">euint64</span></div>
         </div>
         <div class="card">
@@ -325,7 +360,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
             <li><b>Demo note:</b> in this testnet run the auditor wallet is the same wallet as the employer (0x41cA…E140); a production deployment would grant the total to a separate auditor.</li>
             <li><b>Total-Only Auditor Grant:</b> The contract grants decryption permission on the aggregated batch total (<span class="mono">euint64</span>) to the designated auditor key while keeping individual employee ciphertexts sealed.</li>
             <li><b>Employee Income Proof:</b> Employees decrypt their own <span class="mono">euint64</span> payout handle locally via the Zama relayer using their wallet EIP-712 signature.</li>
-            <li><button class="mini decrypt-total-btn" style="margin-top:4px">👁 Simulate Authorized Total Decryption</button></li>
+            <li><button class="mini decrypt-total-btn" style="margin-top:4px">👁 Decrypt Total (Wallet)</button></li>
           </ul>
         </section>
       </div>
@@ -368,14 +403,14 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
         <div class="kv"><span>VeilPay Contract</span><a class="mono" href="https://testnet.bscscan.com/address/0x2d78729d1a2f65927dd535f67d09d71d0fcedcb5" target="_blank" rel="noopener">0x2d78729d1a2f65927dd535f67d09d71d0fcedcb5 ↗</a></div>
         <div class="kv"><span>Confidential Token</span><span><span class="mono">cUSDCMock</span> (ERC-7984 confidential token)</span></div>
         <div class="kv"><span>Ciphertext Data Type</span><span class="mono">euint64</span></div>
-        <div class="kv"><span>Console Mode</span><span>Read-only verified Run #01 snapshot (signing occurs strictly in user wallets)</span></div>
+        <div class="kv"><span>Console Mode</span><span>Verified Run #01 snapshot + live wallet actions (new payroll run and total decryption; signing strictly in user wallets)</span></div>
       </section>
     </div>
 
     <footer>
       VeilPay — confidential payroll for the Zama track, BNB Privacy Hackathon. Built with Zama FHEVM
       (<span class="mono">@fhevm/solidity 0.14.9</span>) on BNB Smart Chain testnet.
-      This page is a read-only console over a verified Run #01 snapshot; signing happens in the employer's and employees' own wallets.
+      Run #01 is a verified snapshot; Run Batch Payroll and Decrypt Total are live BSC testnet actions signed in the employer's own wallet (tBNB gas required for transactions).
     </footer>
   </main>
 </div>
@@ -388,7 +423,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
 <script>
 "use strict";
 const EXPLORER = "https://testnet.bscscan.com/tx/";
-const EMPLOYEES = [
+let EMPLOYEES = [
   { label: "Employee 1", wallet: "0x2A9F46fa33B4185a276e5c90589F45a00D6dB122", claimed: true,
     submitTx: "0x819aa14d41870c26e948349c5e6bcecfd1fe4ebc252782ad2a142f94676a32a4",
     claimTx:  "0x39a08c6e1fbf4674193027a0663bfc117fd4ac80a38e4f544b4b03c716d577b5" },
@@ -399,6 +434,20 @@ const EMPLOYEES = [
     submitTx: "0x70482f6bd7b026c2e968c6b8f8de48eabc7cd9d78d4518444e123386a2e6b10a",
     claimTx:  "0xc66a3952b69b1e7566fa1b8c626889d315330fd98218c054f90c1270bac1dbaf" }
 ];
+const LOCAL_EMP_KEY = "veilpay-local-employees-v1";
+try {
+  const saved = JSON.parse(localStorage.getItem(LOCAL_EMP_KEY) || "[]");
+  if (Array.isArray(saved)) saved.forEach(e => {
+    if (e && /^0x[0-9a-fA-F]{40}$/.test(e.wallet || "") &&
+        !EMPLOYEES.some(x => x.wallet.toLowerCase() === e.wallet.toLowerCase()))
+      EMPLOYEES.push({ label: String(e.label || "Employee " + (EMPLOYEES.length + 1)).slice(0, 40),
+        wallet: e.wallet, salary: String(e.salary || "0.1"), claimed: false, local: true, submitTx: "", claimTx: "" });
+  });
+} catch (_) {}
+function saveLocalEmployees() {
+  try { localStorage.setItem(LOCAL_EMP_KEY, JSON.stringify(
+    EMPLOYEES.filter(e => e.local).map(e => ({ label: e.label, wallet: e.wallet, salary: e.salary })))); } catch (_) {}
+}
 const TXS = [
   ["Deploy VeilPay contract", "0x3b00d7addb271bf56da6557678f89a7eb5ae3853e2b7351e702b87ba7c4291d9", "block 148818164"],
   ["Fund vault — wrap 10 cUSDCMock", "0x8943eb0efc51cc32d312caf3629c40b0924a568b7023a77e9994c32fbeaea812", "block 148818959"],
@@ -414,7 +463,7 @@ const TXS = [
 const ROLES = {
   employer: { title: "HR Admin / Employer", wallet: "0x41cA…E140",
     banner: "Viewing as <b>HR Admin / Employer</b>: you submitted the encrypted salaries and can decrypt the payroll <b>total</b> for compliance — individual amounts stay sealed even from this console's public view.",
-    note: "Employer view: roster metadata + encrypted amounts. Decryption of the total happens with the admin key in your wallet, never on this page.",
+    note: "Employer view: roster metadata + encrypted amounts. Use Decrypt Total (Wallet) to sign in MetaMask and reveal the total only in this browser.",
     acl: [["Payroll total", true], ["Own submitted salary inputs (off-chain records)", true],
           ["Employee salary ciphertexts on-chain", false], ["Other companies' payrolls", false]] },
   observer: { title: "Public Observer", wallet: "not connected",
@@ -424,7 +473,7 @@ const ROLES = {
           ["Payroll total", false], ["Employee names", false]] },
   employee: { title: "Employee (Employee 1)", wallet: "0x2A9F…B122",
     banner: "Viewing as <b>Employee 1</b>: you can decrypt <b>only your own</b> salary with your wallet key. Colleagues' amounts and the company total stay sealed.",
-    note: "Employee view: your row is highlighted. 'View Slip' decrypts locally with your wallet signature — the plaintext never leaves your browser.",
+    note: "Employee view: your row is highlighted. Total decryption is sealed for this role; only the employer/auditor wallet holds that ACL grant.",
     acl: [["Your own salary", true], ["Colleagues' salaries", false],
           ["Payroll total", false], ["Vault balance", false]] },
   auditor: { title: "Auditor", wallet: "0x41cA…E140",
@@ -434,6 +483,7 @@ const ROLES = {
           ["Employee names", false], ["Vault funding amount (public wrap)", true]] }
 };
 const short = a => a.slice(0, 6) + "…" + a.slice(-4);
+const esc = v => String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let role = "employer", tab = "all", query = "", currentView = "dashboard";
 
 function switchView(viewName, updateHash = true) {
@@ -449,6 +499,8 @@ function switchView(viewName, updateHash = true) {
 }
 
 function renderRoster() {
+  document.getElementById("tabAll").textContent = "All Staff (" + EMPLOYEES.length + ")";
+  document.getElementById("tabClaimed").textContent = "Claimed (" + EMPLOYEES.filter(e => e.claimed).length + ")";
   const body = document.getElementById("rosterBody");
   const rows = EMPLOYEES.filter(e =>
     (tab === "claimed" ? e.claimed : true) &&
@@ -456,18 +508,23 @@ function renderRoster() {
   body.innerHTML = rows.map((e, i) => {
     const mine = role === "employee" && e.wallet.toLowerCase() === EMPLOYEES[0].wallet.toLowerCase();
     return `<tr${mine ? ' style="background:rgba(240,185,11,.06)"' : ""}>
-      <td class="emp"><b>${e.label}${mine ? ' <span class="chip">You</span>' : ""}</b>
+      <td class="emp"><b>${esc(e.label)}${mine ? ' <span class="chip">You</span>' : ""}</b>
         <span class="mono">${short(e.wallet)}</span></td>
       <td>•••••• cUSDCMock<br><span class="chip">🔒 FHE Encrypted</span></td>
       <td>•••••• cUSDCMock<br><span class="chip">euint64</span></td>
-      <td class="status">● Claimed</td>
-      <td class="mono"><a href="${EXPLORER}${e.submitTx}" target="_blank" rel="noopener">submit ↗</a><br>
-        <a href="${EXPLORER}${e.claimTx}" target="_blank" rel="noopener">claim ↗</a></td>
-      <td><button class="mini" data-slip="${i}" ${mine ? "" : "disabled title='Only the employee can decrypt their own slip'"}>View Slip</button></td>
+      <td class="status">${e.claimed ? "● Claimed" : "○ Pending (local)"}</td>
+      <td class="mono">${e.submitTx ? `<a href="${EXPLORER}${e.submitTx}" target="_blank" rel="noopener">submit ↗</a><br>
+        <a href="${EXPLORER}${e.claimTx}" target="_blank" rel="noopener">claim ↗</a>` : "not on-chain yet"}</td>
+      <td><button class="mini" data-slip="${i}" ${mine ? "" : "disabled title='Only the employee can decrypt their own slip'"}>View Slip</button>${e.local ? `<button class="mini" data-remove="${e.wallet}">Remove</button>` : ""}</td>
     </tr>`;
   }).join("") || '<tr><td colspan="6" style="color:var(--muted)">No wallet matches your search.</td></tr>';
   body.querySelectorAll("[data-slip]").forEach(b => b.addEventListener("click", () =>
-    showToast("Payslip decryption happens with your wallet signature via the Zama SDK — the plaintext is shown only in your browser and is never sent to a server. (Read-only demo console: no signing here.)")));
+    showToast("Payslip decryption happens with your wallet signature via the Zama SDK — the plaintext is shown only in your browser and is never sent to a server.")));
+  body.querySelectorAll("[data-remove]").forEach(b => b.addEventListener("click", () => {
+    EMPLOYEES = EMPLOYEES.filter(e => !(e.local && e.wallet === b.dataset.remove));
+    saveLocalEmployees(); renderRoster(); renderSalaryInputs();
+    showToast("Local employee removed from this browser's roster. Nothing was changed on-chain.");
+  }));
 }
 
 function renderTxs() {
@@ -490,11 +547,11 @@ function renderRole() {
   document.getElementById("dashAclPreview").innerHTML = aclHtml;
 
   const canTotal = role === "employer" || role === "auditor";
-  const btnLabel = role === "auditor" ? "👁 How Auditor Decryption Works" : "👁 How Total Decryption Works";
+  const btnLabel = role === "auditor" ? "👁 Decrypt Total (Auditor Wallet)" : "👁 Decrypt Total (Wallet)";
   document.querySelectorAll(".decrypt-total-btn").forEach(btn => {
     btn.disabled = !canTotal;
     btn.textContent = btnLabel;
-    btn.title = canTotal ? "Explanation: total decryption is signed in your wallet — not performed on this page"
+    btn.title = canTotal ? "Connect the employer/auditor wallet, sign the Zama decryption permit, and reveal the latest run total in this browser"
                          : "This role has no decryption grant for the total";
   });
   renderRoster();
@@ -521,17 +578,260 @@ document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click
   renderRoster();
 }));
 document.getElementById("search").addEventListener("input", e => { query = e.target.value; renderRoster(); });
-document.querySelectorAll(".decrypt-total-btn").forEach(btn => btn.addEventListener("click", () =>
-  showToast("Total decryption is signed in your wallet and performed by the Zama relayer against the FHE ACL grant — this read-only console never holds a key. The total was computed on-chain from the same ciphertexts employees claimed.")));
+document.querySelectorAll(".decrypt-total-btn").forEach(btn => btn.addEventListener("click", decryptTotal));
 
 document.getElementById("exportBtn").addEventListener("click", () => {
   const csv = "employee,wallet,salary,submit_tx,claim_tx\n" + EMPLOYEES.map(e =>
-    `${e.label},${e.wallet},FHE-ENCRYPTED,${e.submitTx},${e.claimTx}`).join("\n");
+    `${e.label},${e.wallet},${e.local ? "LOCAL-PENDING-NOT-ON-CHAIN" : "FHE-ENCRYPTED"},${e.submitTx || ""},${e.claimTx || ""}`).join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
   a.download = "veilpay-roster-encrypted.csv"; a.click();
   URL.revokeObjectURL(a.href);
 });
+
+// ---- Live BSC testnet actions (employer wallet signs; page holds no key) ----
+const EMPLOYER = "0x41cad240569f30fc4eb98568fb64a9a72f01e140";
+const VEILPAY = "0x2d78729d1a2f65927dd535f67d09d71d0fcedcb5";
+const SEL = { startRun: "0xc97406d8", latestRunId: "0x2908524c", totalHandle: "0xee0994b6",
+  runInfo: "0xb24fd29b", hasSalary: "0x761a6ff1", submitSalary: "0x5444090a", finalizeRun: "0xad10bb52" };
+let liveAccount = null, liveSdk = null, liveSdkAccount = null, liveBusy = false;
+const livePanel = document.getElementById("livePanel");
+const liveLogEl = document.getElementById("liveLog");
+function liveLog(msg) { liveLogEl.textContent += "\n" + msg; liveLogEl.scrollTop = liveLogEl.scrollHeight; }
+function openLive(title, showForm) {
+  document.getElementById("liveTitle").textContent = title;
+  document.getElementById("salaryForm").style.display = showForm ? "block" : "none";
+  livePanel.classList.add("open");
+  livePanel.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function errDetail(e) {
+  const parts = [], seen = new Set(); let cur = e, depth = 0;
+  while (cur && depth < 6 && !seen.has(cur)) {
+    seen.add(cur);
+    let p = "name=" + (cur.name || typeof cur) + " message=" + (cur.message || String(cur));
+    if (cur.code !== undefined) p += " code=" + cur.code;
+    if (cur.status !== undefined) p += " status=" + cur.status;
+    try { const extra = {}; Object.keys(cur).forEach(k => { if (!["name","message","stack","cause"].includes(k)) extra[k] = cur[k]; });
+      if (Object.keys(extra).length) p += " props=" + JSON.stringify(extra).slice(0, 800); } catch (_) {}
+    parts.push((depth ? "cause[" + depth + "]: " : "") + p);
+    cur = cur.cause; depth++;
+  }
+  if (e && e.stack) parts.push("stack: " + String(e.stack).slice(0, 1200));
+  return parts.join("\n");
+}
+function rpc(method, params) { return window.ethereum.request({ method, params }); }
+const pad32 = hex => hex.replace(/^0x/, "").padStart(64, "0");
+const encUint = v => pad32(BigInt(v).toString(16));
+const encAddr = a => pad32(a.toLowerCase());
+function encBytes(hex) { const h = hex.replace(/^0x/, ""); const len = h.length / 2;
+  return encUint(len) + h.padEnd(Math.ceil(len / 32) * 64, "0"); }
+const word = (hex, i) => BigInt("0x" + hex.replace(/^0x/, "").slice(i * 64, (i + 1) * 64));
+async function ethCall(data) { return rpc("eth_call", [{ to: VEILPAY, data }, "latest"]); }
+async function readRun(runId) {
+  const hex = await ethCall(SEL.runInfo + encUint(runId));
+  return { employeeCount: Number(word(hex, 0)), finalized: word(hex, 1) !== 0n, exists: word(hex, 2) !== 0n };
+}
+async function connectEmployer() {
+  if (!window.ethereum) throw new Error("MetaMask not detected. Open this page in a browser with the MetaMask extension, employer account active.");
+  liveLog("Requesting accounts from MetaMask…");
+  const accounts = await rpc("eth_requestAccounts", []);
+  liveAccount = (accounts[0] || "").toLowerCase();
+  try { await rpc("wallet_switchEthereumChain", [{ chainId: "0x61" }]); }
+  catch (e) {
+    if (e && e.code === 4902) await rpc("wallet_addEthereumChain", [{ chainId: "0x61", chainName: "BNB Smart Chain Testnet",
+      nativeCurrency: { name: "tBNB", symbol: "tBNB", decimals: 18 },
+      rpcUrls: ["https://data-seed-prebsc-1-s1.binance.org:8545"], blockExplorerUrls: ["https://testnet.bscscan.com"] }]);
+    else throw e;
+  }
+  const chain = await rpc("eth_chainId", []);
+  if (chain !== "0x61") throw new Error("Wallet is not on BSC Testnet (chain 97). Stopped.");
+  if (liveAccount !== EMPLOYER) throw new Error("Connected wallet " + liveAccount + " is not the employer/auditor wallet " + EMPLOYER + ". Switch account in MetaMask (including this site's connected account) and retry.");
+  const bal = BigInt(await rpc("eth_getBalance", [liveAccount, "latest"]));
+  document.getElementById("walletPill").textContent = short(liveAccount);
+  liveLog("Connected employer wallet " + liveAccount + " · balance " + (Number(bal) / 1e18) + " tBNB · BSC Testnet (97).");
+  if (bal === 0n) liveLog("⚠️ Balance is 0 tBNB — transactions will fail until this wallet is funded with testnet gas.");
+  return liveAccount;
+}
+async function waitReceipt(hash) {
+  for (let i = 0; i < 90; i++) {
+    const r = await rpc("eth_getTransactionReceipt", [hash]);
+    if (r) {
+      if (r.status === "0x1") { liveLog("✅ Success in block " + parseInt(r.blockNumber, 16) + " · gasUsed " + parseInt(r.gasUsed, 16)); return r; }
+      throw new Error("Transaction reverted: " + hash);
+    }
+    await new Promise(res => setTimeout(res, 2000));
+  }
+  throw new Error("Receipt not seen after 3 minutes — do not resend; check the explorer: " + EXPLORER + hash);
+}
+async function sendTx(label, tx) {
+  liveLog("Sending " + label + "… approve in MetaMask.");
+  const hash = await rpc("eth_sendTransaction", [tx]);
+  liveLog(label + " tx: " + hash + "\nExplorer: " + EXPLORER + hash);
+  await waitReceipt(hash);
+  return hash;
+}
+async function loadSdk() {
+  if (liveSdk && liveSdkAccount === liveAccount) return liveSdk;
+  liveLog("Loading Zama SDK from CDN (esm.sh; SDK reads through your MetaMask provider, singleThread + embedded WASM)…");
+  const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("Timed out after 90s loading the SDK from CDN. Check the connection and retry.")), 90000));
+  const mods = await Promise.race([Promise.all([
+    import("https://esm.sh/viem@2.58.13"),
+    import("https://esm.sh/viem@2.58.13/chains"),
+    import("https://esm.sh/@zama-fhe/sdk@3.9.2?external=viem"),
+    import("https://esm.sh/@zama-fhe/sdk@3.9.2/web?external=viem"),
+    import("https://esm.sh/@zama-fhe/sdk@3.9.2/viem?external=viem"),
+    import("https://esm.sh/@zama-fhe/sdk@3.9.2/chains?external=viem")
+  ]), timeout]);
+  const viem = mods[0], viemChains = mods[1];
+  const publicClient = viem.createPublicClient({ chain: viemChains.bscTestnet, transport: viem.custom(window.ethereum) });
+  const walletClient = viem.createWalletClient({ chain: viemChains.bscTestnet, account: liveAccount, transport: viem.custom(window.ethereum) });
+  const fheChain = Object.assign({}, mods[5].bscTestnet, { network: window.ethereum });
+  const config = mods[4].createConfig({ chains: [fheChain], publicClient, walletClient,
+    relayers: { 97: mods[3].web({ offloadEncrypt: false, debug: true }) }, ethereum: window.ethereum,
+    runtime: { singleThread: true, wasmAssetLoadMode: "embedded-base64" },
+    logger: { error: (...a) => liveLog("[sdk error] " + a.map(String).join(" ")),
+              warn: (...a) => liveLog("[sdk warn] " + a.map(String).join(" ")), info: () => {}, debug: () => {} } });
+  liveSdk = new mods[2].ZamaSDK(config);
+  liveSdkAccount = liveAccount;
+  liveLog("Zama SDK ready.");
+  return liveSdk;
+}
+function parseSalary(id, label) {
+  const raw = document.getElementById(id).value.trim();
+  if (!/^\d+(\.\d{1,6})?$/.test(raw)) throw new Error(label + " salary must be a positive amount with at most 6 decimals (cUSDCMock smallest unit).");
+  const [whole, frac = ""] = raw.split(".");
+  const value = BigInt(whole) * 1000000n + BigInt(frac.padEnd(6, "0"));
+  if (value <= 0n) throw new Error(label + " salary must be greater than zero.");
+  return value;
+}
+function formatAmount(v) {
+  const whole = v / 1000000n, frac = (v % 1000000n).toString().padStart(6, "0").replace(/0+$/, "");
+  return frac ? whole.toString() + "." + frac : whole.toString();
+}
+function setLiveBusy(busy) {
+  liveBusy = busy;
+  document.getElementById("runBatchBtn").disabled = busy;
+  document.getElementById("confirmRunBtn").disabled = busy;
+  document.querySelectorAll(".decrypt-total-btn").forEach(b => { if (busy) b.disabled = true; });
+  if (!busy) renderRole();
+}
+async function runBatchPayroll() {
+  if (liveBusy) return;
+  openLive("Run Batch Payroll — Live BSC Testnet", true);
+  setLiveBusy(true);
+  try {
+    renderSalaryInputs(false); const salaries = EMPLOYEES.map((e, i) => parseSalary("salary" + i, e.label));
+    const total = salaries.reduce((a, b) => a + b, 0n);
+    if (total > 1000000n) throw new Error("New run total " + formatAmount(total) + " cUSDCMock exceeds the vault's remaining 1 cUSDCMock after Run #01 claims. Lower the salaries or top up the vault first; stopped before any transaction.");
+    await connectEmployer();
+    let runId = Number(word(await ethCall(SEL.latestRunId), 0));
+    let info = runId > 0 ? await readRun(runId) : null;
+    if (!info || !info.exists || info.finalized) {
+      liveLog("Starting a new payroll run…");
+      await sendTx("startRun", { from: liveAccount, to: VEILPAY, data: SEL.startRun });
+      runId = Number(word(await ethCall(SEL.latestRunId), 0));
+      info = await readRun(runId);
+      liveLog("Run #" + runId + " started (employeeCount=" + info.employeeCount + ", finalized=" + info.finalized + ").");
+    } else {
+      liveLog("Resuming open run #" + runId + " (employeeCount=" + info.employeeCount + ", finalized=false). Only missing salaries will be submitted.");
+    }
+    const sdk = await loadSdk();
+    for (let i = 0; i < EMPLOYEES.length; i++) {
+      const emp = EMPLOYEES[i];
+      const has = word(await ethCall(SEL.hasSalary + encUint(runId) + encAddr(emp.wallet)), 0) !== 0n;
+      if (has) { liveLog(emp.label + " already has a salary in run #" + runId + " — skipped."); continue; }
+      liveLog("Encrypting " + emp.label + " salary (" + formatAmount(salaries[i]) + " cUSDCMock) via Zama SDK… can take 30–120s, do not close this page.");
+      const enc = await sdk.encrypt({ values: [{ value: salaries[i], type: "euint64" }], contractAddress: VEILPAY, userAddress: liveAccount });
+      const handle = enc.encryptedValues[0];
+      liveLog("Encryption complete. Handle: " + handle);
+      const data = SEL.submitSalary + encUint(runId) + encAddr(emp.wallet) + pad32(handle) + encUint(128) + encBytes(enc.inputProof);
+      await sendTx("submitSalary " + emp.label, { from: liveAccount, to: VEILPAY, data });
+      const confirmed = word(await ethCall(SEL.hasSalary + encUint(runId) + encAddr(emp.wallet)), 0) !== 0n;
+      if (!confirmed) throw new Error(emp.label + " salary not visible on-chain after receipt. Stopped; do not resubmit blindly.");
+      liveLog(emp.label + " salary confirmed on-chain (amount encrypted).");
+    }
+    info = await readRun(runId);
+    if (info.employeeCount < EMPLOYEES.length) throw new Error("Run #" + runId + " has only " + info.employeeCount + " salaries; not finalizing.");
+    if (!info.finalized) await sendTx("finalizeRun #" + runId, { from: liveAccount, to: VEILPAY, data: SEL.finalizeRun + encUint(runId) });
+    info = await readRun(runId);
+    liveLog("🎉 Payroll run #" + runId + " finalized (employeeCount=" + info.employeeCount + ", finalized=" + info.finalized + "). Employees can now claim from their own wallets; amounts stayed encrypted throughout.");
+    showToast("Payroll run #" + runId + " finalized on BSC testnet. Use Decrypt Total (Wallet) to reveal its total with your signature.");
+  } catch (e) {
+    liveLog("❌ Run Batch Payroll stopped:\n" + errDetail(e) + "\nNo step was retried automatically. If a transaction hash is shown above, check it on the explorer before clicking again — an open run will be resumed, not duplicated.");
+    showToast("Run Batch Payroll stopped — see the live log for the exact error.");
+  } finally { setLiveBusy(false); }
+}
+async function decryptTotal() {
+  if (liveBusy) return;
+  openLive("Decrypt Payroll Total — Wallet Signature", false);
+  setLiveBusy(true);
+  try {
+    await connectEmployer();
+    let runId = Number(word(await ethCall(SEL.latestRunId), 0));
+    let info = null;
+    while (runId > 0) { info = await readRun(runId); if (info.exists && info.employeeCount > 0) break; runId--; }
+    if (!info || runId === 0) throw new Error("No payroll run with salaries found on-chain.");
+    const handle = "0x" + (await ethCall(SEL.totalHandle + encUint(runId))).replace(/^0x/, "").slice(0, 64);
+    if (/^0x0+$/.test(handle)) throw new Error("Run #" + runId + " total handle is empty.");
+    liveLog("Run #" + runId + " encrypted total handle: " + handle);
+    const sdk = await loadSdk();
+    liveLog("Requesting decryption via Zama relayer — approve the EIP-712 permit signature in MetaMask (signature only, no gas).");
+    const values = await sdk.decryption.decryptValues([{ encryptedValue: handle, contractAddress: VEILPAY }]);
+    const clear = values[handle] !== undefined ? values[handle] : Object.values(values)[0];
+    if (clear === undefined) throw new Error("Relayer returned no clear value for the total handle.");
+    const total = BigInt(clear);
+    document.querySelectorAll(".total-value").forEach(el => { el.textContent = formatAmount(total) + " cUSDCMock"; });
+    liveLog("🔓 Decrypted payroll total for run #" + runId + ": " + formatAmount(total) + " cUSDCMock. Shown only in this browser after your wallet signature; individual salaries remain sealed.");
+    showToast("Run #" + runId + " total decrypted: " + formatAmount(total) + " cUSDCMock (visible only here, after your signature).");
+  } catch (e) {
+    liveLog("❌ Total decryption stopped:\n" + errDetail(e) + "\nThe total remains encrypted; nothing was revealed.");
+    showToast("Total decryption stopped — see the live log for the exact error.");
+  } finally { setLiveBusy(false); }
+}
+function renderSalaryInputs(reset = true) {
+  const grid = document.getElementById("salaryGrid");
+  const defaults = ["0.2", "0.3", "0.4"];
+  const current = {};
+  grid.querySelectorAll("input").forEach(inp => { current[inp.id] = inp.value; });
+  grid.innerHTML = EMPLOYEES.map((e, i) =>
+    `<label>${esc(e.label)}${e.local ? " (local)" : ""} salary (cUSDCMock)<input id="salary${i}" inputmode="decimal" value="${(!reset && current["salary" + i]) || e.salary || defaults[i] || "0.1"}"></label>`).join("");
+}
+document.getElementById("runBatchBtn").addEventListener("click", () => {
+  renderSalaryInputs();
+  openLive("Run Batch Payroll — Live BSC Testnet", true);
+  liveLogEl.textContent = "Ready. Set one encrypted salary per roster employee (" + EMPLOYEES.length + " total, including locally added), then connect the employer wallet (" + EMPLOYER + ") on BSC testnet. You will approve startRun, each encrypted salary submission, and finalize in MetaMask; tBNB gas is required.";
+});
+document.getElementById("addEmployeeBtn").addEventListener("click", () => {
+  const panel = document.getElementById("addEmployeePanel");
+  panel.classList.add("open");
+  document.getElementById("newEmpLabel").placeholder = "Employee " + (EMPLOYEES.length + 1);
+  panel.scrollIntoView({ behavior: "smooth", block: "start" });
+});
+document.getElementById("cancelAddEmployeeBtn").addEventListener("click", () =>
+  document.getElementById("addEmployeePanel").classList.remove("open"));
+document.getElementById("confirmAddEmployeeBtn").addEventListener("click", () => {
+  const msg = document.getElementById("addEmployeeMsg");
+  try {
+    const wallet = document.getElementById("newEmpWallet").value.trim();
+    const salary = document.getElementById("newEmpSalary").value.trim();
+    const label = document.getElementById("newEmpLabel").value.trim() || ("Employee " + (EMPLOYEES.length + 1));
+    if (!/^0x[0-9a-fA-F]{40}$/.test(wallet)) throw new Error("Wallet address must be a valid 0x… 40-hex-character address.");
+    if (/^0x0+$/.test(wallet)) throw new Error("Wallet address cannot be the zero address.");
+    if (EMPLOYEES.some(e => e.wallet.toLowerCase() === wallet.toLowerCase()))
+      throw new Error("That wallet is already in the roster.");
+    if (!/^\d+(\.\d{1,6})?$/.test(salary) || Number(salary) <= 0)
+      throw new Error("Salary must be a positive amount with at most 6 decimals (cUSDCMock).");
+    EMPLOYEES.push({ label: label.slice(0, 40), wallet, salary, claimed: false, local: true, submitTx: "", claimTx: "" });
+    saveLocalEmployees(); renderRoster(); renderSalaryInputs();
+    document.getElementById("newEmpWallet").value = "";
+    document.getElementById("newEmpSalary").value = "";
+    document.getElementById("newEmpLabel").value = "";
+    msg.textContent = label + " added to the local roster (Pending — not on-chain yet). It will be included in the next Run Batch Payroll; keep the run total at or below the vault's remaining 1 cUSDCMock.";
+    showToast(label + " added locally. Run Batch Payroll to submit the encrypted salary on-chain.");
+  } catch (e) { msg.textContent = "⚠️ " + ((e && e.message) || e); }
+});
+document.getElementById("confirmRunBtn").addEventListener("click", runBatchPayroll);
+document.getElementById("cancelRunBtn").addEventListener("click", () => { if (!liveBusy) livePanel.classList.remove("open"); });
 
 renderTxs();
 renderRole();
