@@ -170,7 +170,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
     <div class="view active" id="view-dashboard">
       <div class="head-row">
         <div>
-          <h1>Company Payroll Console</h1>
+          <h1 id="companyTitle">Company Payroll Console</h1>
           <p class="sub">Confidential On-Chain Payroll Powered by Zama FHE on BNB Smart Chain</p>
         </div>
         <div>
@@ -194,7 +194,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
         </div>
         <div class="card">
           <div class="label">▤ Payroll Batch #01</div>
-          <div class="big">•••••• <span style="font-size:16px">cUSDCMock</span>
+          <div class="big">•••••• <span style="font-size:16px" class="currency-label">cUSDCMock</span>
             <span class="chip">Finalized · 3/3 Claimed</span></div>
           <div class="foot">Run 1 finalized on BSC testnet · total computed on encrypted values, never decrypted publicly</div>
         </div>
@@ -407,6 +407,36 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
       </div>
 
       <section class="panel">
+        <h2>Workspace Preferences (Editable, Local)</h2>
+        <p class="sub">Saved only in this browser (local storage) — not on-chain and not shared. Display currency changes labels only; the actual testnet token stays cUSDCMock and no conversion is applied.</p>
+        <div class="live-grid">
+          <label>Company name<input id="setCompany" placeholder="Company"></label>
+          <label>Display currency label
+            <select id="setCurrency" class="role" style="display:block;width:100%;margin-top:6px;border-radius:10px;padding:10px 12px">
+              <option value="cUSDCMock">cUSDCMock (actual testnet token)</option>
+              <option value="USD">USD (display label only)</option>
+              <option value="IDR">IDR (display label only)</option>
+            </select></label>
+          <label>Auto-hide decrypted total
+            <select id="setAutoHide" class="role" style="display:block;width:100%;margin-top:6px;border-radius:10px;padding:10px 12px">
+              <option value="0">Never</option>
+              <option value="30">After 30 seconds</option>
+              <option value="60">After 60 seconds</option>
+              <option value="300">After 5 minutes</option>
+            </select></label>
+        </div>
+        <div class="live-grid">
+          <label><input type="checkbox" id="setNotifications" style="display:inline;width:auto;margin:0 8px 0 0">Toast notifications</label>
+          <label><input type="checkbox" id="setMaskWallets" style="display:inline;width:auto;margin:0 8px 0 0">Mask wallet addresses in roster/top bar</label>
+        </div>
+        <div class="live-actions">
+          <button class="btn primary" id="saveSettingsBtn">Save Preferences (Local)</button>
+          <button class="btn" id="resetSettingsBtn">Reset to Defaults</button>
+        </div>
+        <p class="sub" id="settingsMsg" style="font-size:13px"></p>
+      </section>
+
+      <section class="panel">
         <h2>On-Chain Configuration (Read-Only)</h2>
         <div class="kv"><span>Network</span><span>BNB Smart Chain Testnet (Chain ID: 97)</span></div>
         <div class="kv"><span>Privacy Engine</span><span>Zama FHEVM (<span class="mono">@fhevm/solidity 0.14.9</span>)</span></div>
@@ -495,6 +525,27 @@ const ROLES = {
 const short = a => a.slice(0, 6) + "…" + a.slice(-4);
 const esc = v => String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let role = "employer", tab = "all", query = "", currentView = "dashboard";
+const SETTINGS_KEY = "veilpay-settings-v1";
+const DEFAULT_SETTINGS = { company: "Company", currency: "cUSDCMock", notifications: true, maskWallets: false, autoHide: 0 };
+let settings = { ...DEFAULT_SETTINGS };
+try { const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null");
+  if (saved && typeof saved === "object") settings = { ...DEFAULT_SETTINGS, ...saved }; } catch (_) {}
+const currencyLabel = () => settings.currency || "cUSDCMock";
+const displayWallet = a => settings.maskWallets ? "0x••••…••••" : short(a);
+let autoHideTimer;
+function applySettings() {
+  document.getElementById("companyTitle").textContent = (settings.company || "Company") + " Payroll Console";
+  document.querySelectorAll(".currency-label").forEach(el => { el.textContent = currencyLabel(); });
+  document.getElementById("setCompany").value = settings.company;
+  document.getElementById("setCurrency").value = settings.currency;
+  document.getElementById("setNotifications").checked = !!settings.notifications;
+  document.getElementById("setMaskWallets").checked = !!settings.maskWallets;
+  document.getElementById("setAutoHide").value = String(settings.autoHide || 0);
+  renderRole();
+}
+function saveSettings() {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (_) {}
+}
 
 function switchView(viewName, updateHash = true) {
   const target = document.getElementById("view-" + viewName);
@@ -519,9 +570,9 @@ function renderRoster() {
     const mine = role === "employee" && e.wallet.toLowerCase() === EMPLOYEES[0].wallet.toLowerCase();
     return `<tr${mine ? ' style="background:rgba(240,185,11,.06)"' : ""}>
       <td class="emp"><b>${esc(e.label)}${mine ? ' <span class="chip">You</span>' : ""}</b>
-        <span class="mono">${short(e.wallet)}</span></td>
-      <td>•••••• cUSDCMock<br><span class="chip">🔒 FHE Encrypted</span></td>
-      <td>•••••• cUSDCMock<br><span class="chip">euint64</span></td>
+        <span class="mono">${displayWallet(e.wallet)}</span></td>
+      <td>•••••• ${currencyLabel()}<br><span class="chip">🔒 FHE Encrypted</span></td>
+      <td>•••••• ${currencyLabel()}<br><span class="chip">euint64</span></td>
       <td class="status">${e.claimed ? "● Claimed" : "○ Pending (local)"}</td>
       <td class="mono">${e.submitTx ? `<a href="${EXPLORER}${e.submitTx}" target="_blank" rel="noopener">submit ↗</a><br>
         <a href="${EXPLORER}${e.claimTx}" target="_blank" rel="noopener">claim ↗</a>` : "not on-chain yet"}</td>
@@ -546,7 +597,7 @@ function renderTxs() {
 
 function renderRole() {
   const r = ROLES[role];
-  document.getElementById("walletPill").textContent = r.wallet;
+  document.getElementById("walletPill").textContent = settings.maskWallets && r.wallet !== "not connected" ? "0x••••…••••" : r.wallet;
   document.getElementById("roleBanner").innerHTML = r.banner;
   document.getElementById("rosterNote").textContent = r.note;
   document.getElementById("aclRoleTitle").textContent = r.title;
@@ -568,6 +619,7 @@ function renderRole() {
 
 let toastTimer;
 function showToast(msg) {
+  if (!settings.notifications) return;
   const t = document.getElementById("toast");
   t.querySelector("p").textContent = msg;
   t.style.display = "block";
@@ -661,7 +713,7 @@ async function connectWallet(expected, roleLabel) {
   if (chain !== "0x61") throw new Error("Wallet is not on BSC Testnet (chain 97). Stopped.");
   if (liveAccount !== expected.toLowerCase()) throw new Error("Connected wallet " + liveAccount + " is not the " + roleLabel + " wallet " + expected + ". Switch account in MetaMask (including this site's connected account) and retry.");
   const bal = BigInt(await rpc("eth_getBalance", [liveAccount, "latest"]));
-  document.getElementById("walletPill").textContent = short(liveAccount);
+  document.getElementById("walletPill").textContent = displayWallet(liveAccount);
   liveLog("Connected " + roleLabel + " wallet " + liveAccount + " · balance " + (Number(bal) / 1e18) + " tBNB · BSC Testnet (97).");
   if (bal === 0n) liveLog("⚠️ Balance is 0 tBNB — transactions will fail until this wallet is funded with testnet gas.");
   return liveAccount;
@@ -796,7 +848,12 @@ async function decryptTotal() {
     const clear = values[handle] !== undefined ? values[handle] : Object.values(values)[0];
     if (clear === undefined) throw new Error("Relayer returned no clear value for the total handle.");
     const total = BigInt(clear);
-    document.querySelectorAll(".total-value").forEach(el => { el.textContent = formatAmount(total) + " cUSDCMock"; });
+    document.querySelectorAll(".total-value").forEach(el => { el.textContent = formatAmount(total) + " " + currencyLabel(); });
+    clearTimeout(autoHideTimer);
+    if (Number(settings.autoHide) > 0) autoHideTimer = setTimeout(() => {
+      document.querySelectorAll(".total-value").forEach(el => { el.textContent = "••••••"; });
+      liveLog("Decrypted total auto-hidden per your local privacy preference.");
+    }, Number(settings.autoHide) * 1000);
     liveLog("🔓 Decrypted payroll total for run #" + runId + ": " + formatAmount(total) + " cUSDCMock. Shown only in this browser after your wallet signature; individual salaries remain sealed.");
     showToast("Run #" + runId + " total decrypted: " + formatAmount(total) + " cUSDCMock (visible only here, after your signature).");
   } catch (e) {
@@ -810,7 +867,7 @@ function renderSalaryInputs(reset = true) {
   const current = {};
   grid.querySelectorAll("input").forEach(inp => { current[inp.id] = inp.value; });
   grid.innerHTML = EMPLOYEES.map((e, i) =>
-    `<label>${esc(e.label)}${e.local ? " (local)" : ""} salary (cUSDCMock)<input id="salary${i}" inputmode="decimal" value="${(!reset && current["salary" + i]) || e.salary || defaults[i] || "0.1"}"></label>`).join("");
+    `<label>${esc(e.label)}${e.local ? " (local)" : ""} salary (${currencyLabel()})<input id="salary${i}" inputmode="decimal" value="${(!reset && current["salary" + i]) || e.salary || defaults[i] || "0.1"}"></label>`).join("");
 }
 async function callToken(token, data) { return rpc("eth_call", [{ to: token, data }, "latest"]); }
 async function topUpVault() {
@@ -916,6 +973,24 @@ document.getElementById("confirmAddEmployeeBtn").addEventListener("click", () =>
 document.getElementById("confirmRunBtn").addEventListener("click", runBatchPayroll);
 document.getElementById("cancelRunBtn").addEventListener("click", () => { if (!liveBusy) livePanel.classList.remove("open"); });
 
+document.getElementById("saveSettingsBtn").addEventListener("click", () => {
+  settings = {
+    company: document.getElementById("setCompany").value.trim().slice(0, 40) || "Company",
+    currency: document.getElementById("setCurrency").value,
+    notifications: document.getElementById("setNotifications").checked,
+    maskWallets: document.getElementById("setMaskWallets").checked,
+    autoHide: Number(document.getElementById("setAutoHide").value) || 0
+  };
+  saveSettings(); applySettings(); renderSalaryInputs(false);
+  document.getElementById("settingsMsg").textContent = "Saved locally in this browser and applied to the dashboard. On-chain configuration is unchanged.";
+  showToast("Workspace preferences saved locally and applied.");
+});
+document.getElementById("resetSettingsBtn").addEventListener("click", () => {
+  settings = { ...DEFAULT_SETTINGS };
+  saveSettings(); applySettings(); renderSalaryInputs(false);
+  document.getElementById("settingsMsg").textContent = "Preferences reset to defaults (local browser state only).";
+});
+applySettings();
 renderTxs();
 renderRole();
 const initialHash = location.hash.replace("#", "");
