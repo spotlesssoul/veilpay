@@ -147,10 +147,20 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
       <p class="sub" id="liveIntro">Requires MetaMask with the employer wallet on BSC testnet (chain 97) and tBNB for gas. Test tokens only — no real funds. Every transaction or decryption signature is approved in your wallet; this page never asks for a seed phrase or private key.</p>
       <div id="salaryForm">
         <div class="live-grid" id="salaryGrid"></div>
-        <p class="sub" style="font-size:13px">One encrypted salary per roster employee, including locally added employees. Run #01 claimed 9 of the vault's 10 cUSDCMock, so keep a new claimable run at or below the remaining 1 cUSDCMock unless the vault is topped up first. If an earlier attempt left an open run, this resumes it and only submits missing salaries.</p>
+        <p class="sub" style="font-size:13px">One encrypted salary per roster employee, including locally added employees. Run #01 claimed 9 of the vault's 10 cUSDCMock, so top up the vault first if a new run total exceeds the remaining 1 cUSDCMock, otherwise claims may be underpaid. If an earlier attempt left an open run, this resumes it and only submits missing salaries.</p>
         <div class="live-actions">
           <button class="btn primary" id="confirmRunBtn">Connect Employer Wallet &amp; Run Payroll</button>
           <button class="btn" id="cancelRunBtn">Cancel</button>
+        </div>
+      </div>
+      <div id="topupForm" style="display:none">
+        <div class="live-grid">
+          <label>Top-up amount (USDCMock → cUSDCMock)<input id="topupAmount" inputmode="decimal" value="10"></label>
+        </div>
+        <p class="sub" style="font-size:13px">Mints test USDCMock to the employer wallet, approves cUSDCMock, then wraps into the VeilPay vault. The wrap amount is public calldata — use a round amount so the exact payroll total is not leaked. tBNB gas required for each transaction.</p>
+        <div class="live-actions">
+          <button class="btn primary" id="confirmTopupBtn">Connect Employer Wallet &amp; Top Up Vault</button>
+          <button class="btn" id="cancelTopupBtn">Cancel</button>
         </div>
       </div>
       <div id="liveLog">Ready.</div>
@@ -304,7 +314,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
           <p class="sub">Confidential treasury funding and encrypted token wrapping (<span class="mono">cUSDCMock</span>)</p>
         </div>
         <div>
-          <button class="btn primary" disabled title="Demo vault already funded for Run #01">+ Top-Up Vault</button>
+          <button class="btn primary" id="topupBtn" title="Mint, approve, and wrap cUSDCMock into the VeilPay vault via the employer wallet (BSC testnet, tBNB gas required)">+ Top-Up Vault</button>
         </div>
       </div>
 
@@ -515,11 +525,10 @@ function renderRoster() {
       <td class="status">${e.claimed ? "● Claimed" : "○ Pending (local)"}</td>
       <td class="mono">${e.submitTx ? `<a href="${EXPLORER}${e.submitTx}" target="_blank" rel="noopener">submit ↗</a><br>
         <a href="${EXPLORER}${e.claimTx}" target="_blank" rel="noopener">claim ↗</a>` : "not on-chain yet"}</td>
-      <td><button class="mini" data-slip="${i}" ${mine ? "" : "disabled title='Only the employee can decrypt their own slip'"}>View Slip</button>${e.local ? `<button class="mini" data-remove="${e.wallet}">Remove</button>` : ""}</td>
+      <td><button class="mini" data-slip="${e.wallet}" title="Connect this employee wallet and decrypt only this salary">View Slip</button>${e.local ? `<button class="mini" data-remove="${e.wallet}">Remove</button>` : ""}</td>
     </tr>`;
   }).join("") || '<tr><td colspan="6" style="color:var(--muted)">No wallet matches your search.</td></tr>';
-  body.querySelectorAll("[data-slip]").forEach(b => b.addEventListener("click", () =>
-    showToast("Payslip decryption happens with your wallet signature via the Zama SDK — the plaintext is shown only in your browser and is never sent to a server.")));
+  body.querySelectorAll("[data-slip]").forEach(b => b.addEventListener("click", () => viewSlip(b.dataset.slip)));
   body.querySelectorAll("[data-remove]").forEach(b => b.addEventListener("click", () => {
     EMPLOYEES = EMPLOYEES.filter(e => !(e.local && e.wallet === b.dataset.remove));
     saveLocalEmployees(); renderRoster(); renderSalaryInputs();
@@ -592,15 +601,20 @@ document.getElementById("exportBtn").addEventListener("click", () => {
 // ---- Live BSC testnet actions (employer wallet signs; page holds no key) ----
 const EMPLOYER = "0x41cad240569f30fc4eb98568fb64a9a72f01e140";
 const VEILPAY = "0x2d78729d1a2f65927dd535f67d09d71d0fcedcb5";
+const USDMOCK = "0xf468c93b4f9c5fc72698d0674b7c5c61ced124dc";
+const CUSDMOCK = "0xbd875fbc6048461f703691793049da082cef9e78";
 const SEL = { startRun: "0xc97406d8", latestRunId: "0x2908524c", totalHandle: "0xee0994b6",
-  runInfo: "0xb24fd29b", hasSalary: "0x761a6ff1", submitSalary: "0x5444090a", finalizeRun: "0xad10bb52" };
+  runInfo: "0xb24fd29b", hasSalary: "0x761a6ff1", submitSalary: "0x5444090a", finalizeRun: "0xad10bb52",
+  salaryHandle: "0x5a27ce25", balanceOf: "0x70a08231", allowance: "0xdd62ed3e", mint: "0x40c10f19",
+  approve: "0x095ea7b3", wrap: "0xbf376c7a", confidentialBalanceOf: "0x344ff101" };
 let liveAccount = null, liveSdk = null, liveSdkAccount = null, liveBusy = false;
 const livePanel = document.getElementById("livePanel");
 const liveLogEl = document.getElementById("liveLog");
 function liveLog(msg) { liveLogEl.textContent += "\n" + msg; liveLogEl.scrollTop = liveLogEl.scrollHeight; }
-function openLive(title, showForm) {
+function openLive(title, form) {
   document.getElementById("liveTitle").textContent = title;
-  document.getElementById("salaryForm").style.display = showForm ? "block" : "none";
+  document.getElementById("salaryForm").style.display = form === true || form === "salary" ? "block" : "none";
+  document.getElementById("topupForm").style.display = form === "topup" ? "block" : "none";
   livePanel.classList.add("open");
   livePanel.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -631,8 +645,8 @@ async function readRun(runId) {
   const hex = await ethCall(SEL.runInfo + encUint(runId));
   return { employeeCount: Number(word(hex, 0)), finalized: word(hex, 1) !== 0n, exists: word(hex, 2) !== 0n };
 }
-async function connectEmployer() {
-  if (!window.ethereum) throw new Error("MetaMask not detected. Open this page in a browser with the MetaMask extension, employer account active.");
+async function connectWallet(expected, roleLabel) {
+  if (!window.ethereum) throw new Error("MetaMask not detected. Open this page in a browser with the MetaMask extension, " + roleLabel + " account active.");
   liveLog("Requesting accounts from MetaMask…");
   const accounts = await rpc("eth_requestAccounts", []);
   liveAccount = (accounts[0] || "").toLowerCase();
@@ -645,10 +659,10 @@ async function connectEmployer() {
   }
   const chain = await rpc("eth_chainId", []);
   if (chain !== "0x61") throw new Error("Wallet is not on BSC Testnet (chain 97). Stopped.");
-  if (liveAccount !== EMPLOYER) throw new Error("Connected wallet " + liveAccount + " is not the employer/auditor wallet " + EMPLOYER + ". Switch account in MetaMask (including this site's connected account) and retry.");
+  if (liveAccount !== expected.toLowerCase()) throw new Error("Connected wallet " + liveAccount + " is not the " + roleLabel + " wallet " + expected + ". Switch account in MetaMask (including this site's connected account) and retry.");
   const bal = BigInt(await rpc("eth_getBalance", [liveAccount, "latest"]));
   document.getElementById("walletPill").textContent = short(liveAccount);
-  liveLog("Connected employer wallet " + liveAccount + " · balance " + (Number(bal) / 1e18) + " tBNB · BSC Testnet (97).");
+  liveLog("Connected " + roleLabel + " wallet " + liveAccount + " · balance " + (Number(bal) / 1e18) + " tBNB · BSC Testnet (97).");
   if (bal === 0n) liveLog("⚠️ Balance is 0 tBNB — transactions will fail until this wallet is funded with testnet gas.");
   return liveAccount;
 }
@@ -712,6 +726,8 @@ function setLiveBusy(busy) {
   liveBusy = busy;
   document.getElementById("runBatchBtn").disabled = busy;
   document.getElementById("confirmRunBtn").disabled = busy;
+  document.getElementById("topupBtn").disabled = busy;
+  document.getElementById("confirmTopupBtn").disabled = busy;
   document.querySelectorAll(".decrypt-total-btn").forEach(b => { if (busy) b.disabled = true; });
   if (!busy) renderRole();
 }
@@ -722,8 +738,8 @@ async function runBatchPayroll() {
   try {
     renderSalaryInputs(false); const salaries = EMPLOYEES.map((e, i) => parseSalary("salary" + i, e.label));
     const total = salaries.reduce((a, b) => a + b, 0n);
-    if (total > 1000000n) throw new Error("New run total " + formatAmount(total) + " cUSDCMock exceeds the vault's remaining 1 cUSDCMock after Run #01 claims. Lower the salaries or top up the vault first; stopped before any transaction.");
-    await connectEmployer();
+    if (total > 1000000n) liveLog("⚠️ Run total " + formatAmount(total) + " cUSDCMock exceeds the 1 cUSDCMock left after Run #01 claims. Continuing only makes sense if the vault was topped up; otherwise claims may transfer less than the salary.");
+    await connectWallet(EMPLOYER, "employer/auditor");
     let runId = Number(word(await ethCall(SEL.latestRunId), 0));
     let info = runId > 0 ? await readRun(runId) : null;
     if (!info || !info.exists || info.finalized) {
@@ -766,7 +782,7 @@ async function decryptTotal() {
   openLive("Decrypt Payroll Total — Wallet Signature", false);
   setLiveBusy(true);
   try {
-    await connectEmployer();
+    await connectWallet(EMPLOYER, "employer/auditor");
     let runId = Number(word(await ethCall(SEL.latestRunId), 0));
     let info = null;
     while (runId > 0) { info = await readRun(runId); if (info.exists && info.employeeCount > 0) break; runId--; }
@@ -796,6 +812,73 @@ function renderSalaryInputs(reset = true) {
   grid.innerHTML = EMPLOYEES.map((e, i) =>
     `<label>${esc(e.label)}${e.local ? " (local)" : ""} salary (cUSDCMock)<input id="salary${i}" inputmode="decimal" value="${(!reset && current["salary" + i]) || e.salary || defaults[i] || "0.1"}"></label>`).join("");
 }
+async function callToken(token, data) { return rpc("eth_call", [{ to: token, data }, "latest"]); }
+async function topUpVault() {
+  if (liveBusy) return;
+  openLive("Top-Up Vault — Live BSC Testnet", "topup");
+  setLiveBusy(true);
+  try {
+    const amount = parseSalary("topupAmount", "Top-up");
+    await connectWallet(EMPLOYER, "employer");
+    let balance = word(await callToken(USDMOCK, SEL.balanceOf + encAddr(liveAccount)), 0);
+    liveLog("Employer USDCMock balance: " + formatAmount(balance) + ". Top-up target: " + formatAmount(amount) + " cUSDCMock into VeilPay vault.");
+    if (balance < amount) {
+      const mintAmount = amount - balance;
+      await sendTx("mint " + formatAmount(mintAmount) + " USDCMock", { from: liveAccount, to: USDMOCK,
+        data: SEL.mint + encAddr(liveAccount) + encUint(mintAmount) });
+      balance = word(await callToken(USDMOCK, SEL.balanceOf + encAddr(liveAccount)), 0);
+      liveLog("USDCMock balance after mint: " + formatAmount(balance) + ".");
+      if (balance < amount) throw new Error("Mint did not cover the top-up amount. Stopped before approve/wrap.");
+    } else liveLog("Existing USDCMock balance covers the top-up — mint skipped.");
+    const allowance = word(await callToken(USDMOCK, SEL.allowance + encAddr(liveAccount) + encAddr(CUSDMOCK)), 0);
+    if (allowance < amount) {
+      await sendTx("approve cUSDCMock", { from: liveAccount, to: USDMOCK,
+        data: SEL.approve + encAddr(CUSDMOCK) + encUint(amount) });
+    } else liveLog("Existing allowance covers the top-up — approve skipped.");
+    await sendTx("wrap " + formatAmount(amount) + " cUSDCMock into VeilPay", { from: liveAccount, to: CUSDMOCK,
+      data: SEL.wrap + encAddr(VEILPAY) + encUint(amount) });
+    const handle = "0x" + (await callToken(CUSDMOCK, SEL.confidentialBalanceOf + encAddr(VEILPAY))).replace(/^0x/, "").slice(0, 64);
+    if (/^0x0+$/.test(handle)) throw new Error("Vault confidential balance handle is still empty after wrap. Check the wrap tx on the explorer.");
+    liveLog("🎉 Vault topped up by " + formatAmount(amount) + " cUSDCMock. Confidential vault balance handle: " + handle + " (amount encrypted; the public wrap amount was a round figure).");
+    showToast("Vault topped up by " + formatAmount(amount) + " cUSDCMock on BSC testnet.");
+  } catch (e) {
+    liveLog("❌ Top-Up Vault stopped:\n" + errDetail(e) + "\nNo step was retried automatically. Re-clicking is safe: mint/approve are skipped when balance/allowance already cover the amount.");
+    showToast("Top-Up Vault stopped — see the live log for the exact error.");
+  } finally { setLiveBusy(false); }
+}
+async function viewSlip(wallet) {
+  if (liveBusy) return;
+  const emp = EMPLOYEES.find(e => e.wallet.toLowerCase() === wallet.toLowerCase());
+  openLive("View Slip — Employee Wallet Signature", false);
+  if (!emp || emp.local || !emp.submitTx) {
+    liveLogEl.textContent = (emp ? emp.label : "Employee") + " is local/pending — not on-chain yet, so there is no encrypted salary handle to decrypt. Run Batch Payroll first.";
+    return;
+  }
+  setLiveBusy(true);
+  try {
+    liveLogEl.textContent = "Decrypting " + emp.label + " salary from run #01. Connect that employee wallet and approve the Zama permit signature.";
+    await connectWallet(emp.wallet, emp.label);
+    const handle = "0x" + (await ethCall(SEL.salaryHandle + encUint(1) + encAddr(emp.wallet))).replace(/^0x/, "").slice(0, 64);
+    if (/^0x0+$/.test(handle)) throw new Error("No encrypted salary handle found for " + emp.label + " in run #01.");
+    liveLog("Encrypted salary handle: " + handle);
+    const sdk = await loadSdk();
+    liveLog("Requesting decryption via Zama relayer — approve the EIP-712 permit signature in MetaMask (signature only, no gas).");
+    const values = await sdk.decryption.decryptValues([{ encryptedValue: handle, contractAddress: VEILPAY }]);
+    const clear = values[handle] !== undefined ? values[handle] : Object.values(values)[0];
+    if (clear === undefined) throw new Error("Relayer returned no clear value for the salary handle.");
+    liveLog("🔓 " + emp.label + " salary (run #01): " + formatAmount(BigInt(clear)) + " cUSDCMock. Shown only in this browser after that employee wallet signed.");
+    showToast(emp.label + " salary decrypted: " + formatAmount(BigInt(clear)) + " cUSDCMock.");
+  } catch (e) {
+    liveLog("❌ View Slip stopped:\n" + errDetail(e) + "\nThe salary remains encrypted; nothing was revealed.");
+    showToast("View Slip stopped — see the live log for the exact error.");
+  } finally { setLiveBusy(false); }
+}
+document.getElementById("topupBtn").addEventListener("click", () => {
+  openLive("Top-Up Vault — Live BSC Testnet", "topup");
+  liveLogEl.textContent = "Ready. Choose a round top-up amount, then connect the employer wallet (" + EMPLOYER + ") on BSC testnet. You will approve mint (if needed), approve (if needed), and wrap in MetaMask; tBNB gas is required.";
+});
+document.getElementById("confirmTopupBtn").addEventListener("click", topUpVault);
+document.getElementById("cancelTopupBtn").addEventListener("click", () => { if (!liveBusy) livePanel.classList.remove("open"); });
 document.getElementById("runBatchBtn").addEventListener("click", () => {
   renderSalaryInputs();
   openLive("Run Batch Payroll — Live BSC Testnet", true);
