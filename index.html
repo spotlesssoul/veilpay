@@ -31,7 +31,8 @@ nav button.active{color:var(--gold2);background:var(--gold-dim);box-shadow:inset
 .side-note{color:var(--muted);font-size:12px;padding:10px 4px 0}
 /* Main */
 main{padding:22px 30px 44px;min-width:0;display:flex;flex-direction:column}
-.topbar{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:24px}
+.topbar{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:24px;align-items:center}
+.topbar .btn{padding:7px 15px;border-radius:999px;font-size:13px}
 .pill{border:1px solid var(--line);border-radius:999px;padding:6px 13px;font-size:13px;color:var(--muted);
   display:inline-flex;gap:7px;align-items:center;background:var(--panel)}
 .pill.gold{border-color:rgba(240,185,11,.5);color:var(--gold2)}
@@ -137,7 +138,9 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
           <option value="auditor">Auditor</option>
         </select>
       </label>
-      <span class="pill">◎ <span class="mono" id="walletPill">0x41cA…E140</span> <span class="dot"></span></span>
+      <button class="btn primary" id="connectWalletBtn" title="Open the MetaMask account picker and log in — your role is detected automatically from your wallet address">🔐 Connect Wallet / Login</button>
+      <button class="btn" id="disconnectWalletBtn" style="display:none" title="Disconnect this site from your wallet and return to the public Observer view">Disconnect</button>
+      <span class="pill">◎ <span class="mono" id="walletPill">not connected</span> · <span id="connectedRole">role preview</span> <span class="dot"></span></span>
     </div>
 
     <div class="banner" id="roleBanner"></div>
@@ -145,6 +148,10 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
     <section class="panel live-panel" id="livePanel" aria-live="polite">
       <h2 id="liveTitle">Live BSC Testnet Action</h2>
       <p class="sub" id="liveIntro">Requires MetaMask with the employer wallet on BSC testnet (chain 97) and tBNB for gas. Test tokens only — no real funds. Every transaction or decryption signature is approved in your wallet; this page never asks for a seed phrase or private key.</p>
+      <div id="accountChooser" style="display:none">
+        <p class="sub" style="font-size:13px">MetaMask returned more than one permitted account. Choose the wallet to log in with — the dashboard detects its role automatically:</p>
+        <div class="live-actions" id="accountChooserList"></div>
+      </div>
       <div id="salaryForm">
         <div class="live-grid" id="salaryGrid"></div>
         <p class="sub" style="font-size:13px">One encrypted salary per roster employee, including locally added employees. Run #01 claimed 9 of the vault's 10 cUSDCMock, so top up the vault first if a new run total exceeds the remaining 1 cUSDCMock, otherwise claims may be underpaid. If an earlier attempt left an open run, this resumes it and only submits missing salaries.</p>
@@ -359,7 +366,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
       <div class="grid2">
         <section class="panel">
           <h2>Active Role Permissions (<span id="aclRoleTitle">HR Admin / Employer</span>)</h2>
-          <p class="sub" style="margin-bottom:10px">Switch roles in the top bar to test how FHE ACL visibility changes per party.</p>
+          <p class="sub" style="margin-bottom:10px">Log in with a wallet in the top bar — the role is detected automatically from the address. While disconnected, the role selector previews each party's FHE ACL visibility.</p>
           <ul class="plain" id="aclList"></ul>
         </section>
 
@@ -533,6 +540,20 @@ const ROLES = {
 const short = a => a.slice(0, 6) + "…" + a.slice(-4);
 const esc = v => String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let role = "employer", tab = "all", query = "", currentView = "dashboard";
+const EMPLOYER_ADDR = "0x41cad240569f30fc4eb98568fb64a9a72f01e140";
+let connectedWallet = null;
+let employeeWallet = EMPLOYEES[0].wallet;
+function detectRole(addr) {
+  const a = String(addr || "").toLowerCase();
+  if (a === EMPLOYER_ADDR) return "employer";
+  if (EMPLOYEES.some(e => e.wallet.toLowerCase() === a)) return "employee";
+  return "observer";
+}
+function roleLabelFor(addr) {
+  const r = detectRole(addr);
+  if (r === "employee") { const e = EMPLOYEES.find(x => x.wallet.toLowerCase() === String(addr).toLowerCase()); return e ? "Employee · " + e.label : "Employee"; }
+  return ROLES[r].title;
+}
 const SETTINGS_KEY = "veilpay-settings-v1";
 const DEFAULT_SETTINGS = { company: "Company", currency: "cUSDCMock", notifications: true, maskWallets: false, autoHide: 0 };
 let settings = { ...DEFAULT_SETTINGS };
@@ -575,7 +596,7 @@ function renderRoster() {
     (tab === "claimed" ? e.claimed : true) &&
     (e.wallet.toLowerCase().includes(query.toLowerCase()) || e.label.toLowerCase().includes(query.toLowerCase())));
   body.innerHTML = rows.map((e, i) => {
-    const mine = role === "employee" && e.wallet.toLowerCase() === EMPLOYEES[0].wallet.toLowerCase();
+    const mine = role === "employee" && e.wallet.toLowerCase() === employeeWallet.toLowerCase();
     return `<tr${mine ? ' style="background:rgba(240,185,11,.06)"' : ""}>
       <td class="emp"><b>${esc(e.label)}${mine ? ' <span class="chip">You</span>' : ""}</b>
         <span class="mono">${displayWallet(e.wallet)}</span></td>
@@ -607,7 +628,24 @@ function renderTxs() {
 
 function renderRole() {
   const r = ROLES[role];
-  document.getElementById("walletPill").textContent = settings.maskWallets && r.wallet !== "not connected" ? "0x••••…••••" : r.wallet;
+  const emp = EMPLOYEES.find(e => e.wallet.toLowerCase() === employeeWallet.toLowerCase());
+  document.getElementById("walletPill").textContent = connectedWallet
+    ? (settings.maskWallets ? "0x••••…••••" : short(connectedWallet))
+    : (settings.maskWallets && r.wallet !== "not connected" ? "0x••••…••••" : r.wallet);
+  document.getElementById("connectedRole").textContent = connectedWallet
+    ? roleLabelFor(connectedWallet) + " · connected"
+    : "role preview · not connected";
+  const connectBtn = document.getElementById("connectWalletBtn");
+  connectBtn.textContent = connectedWallet ? "⇄ Switch Account" : "🔐 Connect Wallet / Login";
+  connectBtn.title = connectedWallet
+    ? "Open the MetaMask account picker and switch the logged-in wallet — the role updates automatically"
+    : "Open the MetaMask account picker and log in — your role is detected automatically from your wallet address";
+  document.getElementById("disconnectWalletBtn").style.display = connectedWallet ? "" : "none";
+  const roleSel = document.getElementById("roleSelect");
+  roleSel.disabled = !!connectedWallet;
+  roleSel.title = connectedWallet
+    ? "Role is detected automatically from the connected wallet — disconnect to preview other roles"
+    : "Preview a role while disconnected; logging in detects the role from your wallet";
   document.getElementById("roleBanner").innerHTML = r.banner;
   document.getElementById("rosterNote").textContent = r.note;
   document.getElementById("aclRoleTitle").textContent = r.title;
@@ -623,6 +661,12 @@ function renderRole() {
   document.getElementById("card2Foot").textContent = r.cards[3];
   document.getElementById("card3Label").textContent = r.cards[4];
   document.getElementById("card3Foot").textContent = r.cards[5];
+  if (role === "employee" && emp) {
+    document.getElementById("roleBanner").innerHTML = "Logged in as <b>" + esc(emp.label) + "</b> (" + displayWallet(emp.wallet) + "): you can decrypt <b>only your own</b> salary with your wallet key. Colleagues' amounts and the company total stay sealed.";
+    document.getElementById("aclRoleTitle").textContent = "Employee (" + emp.label + ")";
+    document.getElementById("card2Big").textContent = emp.label;
+    document.getElementById("rosterNote").textContent = emp.label + " view: your row is highlighted and View Slip decrypts your salary directly with this connected wallet. Total decryption is sealed for this role.";
+  }
   [["headAction1", r.head[0]], ["headAction2", r.head[1]]].forEach(([id, [label, view]]) => {
     const b = document.getElementById(id); b.textContent = label; b.dataset.nav = view;
   });
@@ -644,7 +688,7 @@ function renderRole() {
   const canTotal = role === "employer" || role === "auditor";
   const btnLabel = role === "auditor" ? "👁 Decrypt Total (Auditor Wallet)" : "👁 Decrypt Total (Wallet)";
   document.querySelectorAll(".decrypt-total-btn").forEach(btn => {
-    btn.disabled = !canTotal;
+    btn.disabled = !canTotal || liveBusy;
     btn.textContent = canTotal ? btnLabel : "🔒 Total Sealed for This Role";
     btn.title = canTotal ? "Connect the employer/auditor wallet, sign the Zama decryption permit, and reveal the latest run total in this browser"
                          : "This role has no decryption grant for the total";
@@ -698,8 +742,11 @@ let liveAccount = null, liveSdk = null, liveSdkAccount = null, liveBusy = false;
 const livePanel = document.getElementById("livePanel");
 const liveLogEl = document.getElementById("liveLog");
 function liveLog(msg) { liveLogEl.textContent += "\n" + msg; liveLogEl.scrollTop = liveLogEl.scrollHeight; }
+const DEFAULT_LIVE_INTRO = document.getElementById("liveIntro").textContent;
 function openLive(title, form) {
   document.getElementById("liveTitle").textContent = title;
+  if (form !== "accounts") document.getElementById("liveIntro").textContent = DEFAULT_LIVE_INTRO;
+  document.getElementById("accountChooser").style.display = form === "accounts" ? "block" : "none";
   document.getElementById("salaryForm").style.display = form === true || form === "salary" ? "block" : "none";
   document.getElementById("topupForm").style.display = form === "topup" ? "block" : "none";
   livePanel.classList.add("open");
@@ -755,7 +802,7 @@ async function connectWallet(expected, roleLabel) {
   if (chain !== "0x61") throw new Error("Wallet is not on BSC Testnet (chain 97). Stopped.");
   if (liveAccount !== expectedLower) throw new Error("Connected wallet " + liveAccount + " is still not the " + roleLabel + " wallet " + expected + " after the MetaMask account picker. Stopped safely — nothing was signed or revealed. Click again and select " + expected + " in the picker.");
   const bal = BigInt(await rpc("eth_getBalance", [liveAccount, "latest"]));
-  document.getElementById("walletPill").textContent = displayWallet(liveAccount);
+  setConnected(liveAccount);
   liveLog("Connected " + roleLabel + " wallet " + liveAccount + " · balance " + (Number(bal) / 1e18) + " tBNB · BSC Testnet (97).");
   if (bal === 0n) liveLog("⚠️ Balance is 0 tBNB — transactions will fail until this wallet is funded with testnet gas.");
   return liveAccount;
@@ -972,6 +1019,69 @@ async function viewSlip(wallet) {
     showToast("View Slip stopped — see the live log for the exact error.");
   } finally { setLiveBusy(false); }
 }
+function setConnected(addr) {
+  connectedWallet = String(addr).toLowerCase();
+  const detected = detectRole(connectedWallet);
+  if (detected === "employee") employeeWallet = connectedWallet;
+  role = detected;
+  document.getElementById("roleSelect").value = role;
+  renderRole();
+}
+function clearConnected() {
+  connectedWallet = null;
+  role = "observer";
+  document.getElementById("roleSelect").value = role;
+  renderRole();
+}
+async function loginWallet() {
+  openLive("Connect Wallet / Login", "accounts");
+  document.getElementById("liveIntro").textContent = "Pick your wallet in MetaMask. The dashboard detects your role automatically: the employer wallet gets HR Admin / Employer, a roster wallet gets Employee (your own slip only), any other wallet gets Public Observer. No signature or gas is needed just to log in; decryption and transactions still ask for approval in your wallet.";
+  liveLogEl.textContent = "Opening the MetaMask account picker…";
+  if (!window.ethereum) {
+    liveLog("❌ MetaMask not detected. Open this page in a browser with the MetaMask extension to log in.");
+    showToast("MetaMask not detected — login needs the MetaMask extension.");
+    return;
+  }
+  try {
+    await rpc("wallet_requestPermissions", [{ eth_accounts: {} }]);
+    const accounts = await rpc("eth_requestAccounts", []);
+    if (!accounts.length) throw new Error("MetaMask returned no account. Unlock MetaMask, select an account, and try again.");
+    const finish = addr => {
+      document.getElementById("accountChooser").style.display = "none";
+      setConnected(addr);
+      liveLog("🔓 Logged in as " + connectedWallet + " — role detected: " + roleLabelFor(connectedWallet) + ".");
+      showToast("Logged in: " + short(connectedWallet) + " · " + roleLabelFor(connectedWallet));
+    };
+    if (accounts.length === 1) { finish(accounts[0]); return; }
+    liveLog("MetaMask returned " + accounts.length + " permitted accounts — choose one above to log in.");
+    const list = document.getElementById("accountChooserList");
+    list.innerHTML = "";
+    accounts.forEach(addr => {
+      const b = document.createElement("button");
+      b.className = "btn";
+      b.textContent = short(addr) + " · " + roleLabelFor(addr);
+      b.addEventListener("click", () => finish(addr));
+      list.appendChild(b);
+    });
+  } catch (e) {
+    liveLog("❌ Login stopped:\n" + errDetail(e) + "\nNothing was signed and no role was changed.");
+    showToast("Login stopped — see the live log for the exact error.");
+  }
+}
+async function disconnectWallet() {
+  try { if (window.ethereum) await rpc("wallet_revokePermissions", [{ eth_accounts: {} }]); } catch (_) {}
+  clearConnected();
+  showToast("Wallet disconnected. You are viewing as Public Observer — log in again any time with Connect Wallet / Login.");
+}
+document.getElementById("connectWalletBtn").addEventListener("click", loginWallet);
+document.getElementById("disconnectWalletBtn").addEventListener("click", disconnectWallet);
+if (window.ethereum && typeof window.ethereum.on === "function") {
+  window.ethereum.on("accountsChanged", accounts => {
+    if (!connectedWallet) return;
+    if (!accounts || !accounts.length) { clearConnected(); showToast("Wallet disconnected in MetaMask — viewing as Public Observer."); }
+    else if (accounts[0].toLowerCase() !== connectedWallet) { setConnected(accounts[0]); showToast("Account switched: " + short(connectedWallet) + " · " + roleLabelFor(connectedWallet)); }
+  });
+}
 document.getElementById("topupBtn").addEventListener("click", () => {
   openLive("Top-Up Vault — Live BSC Testnet", "topup");
   liveLogEl.textContent = "Ready. Choose a round top-up amount, then connect the employer wallet (" + EMPLOYER + ") on BSC testnet. You will approve mint (if needed), approve (if needed), and wrap in MetaMask; tBNB gas is required.";
@@ -1035,6 +1145,13 @@ document.getElementById("resetSettingsBtn").addEventListener("click", () => {
 applySettings();
 renderTxs();
 renderRole();
+(async () => {
+  try {
+    if (!window.ethereum) return;
+    const accounts = await rpc("eth_accounts", []);
+    if (accounts && accounts.length && !connectedWallet) setConnected(accounts[0]);
+  } catch (_) {}
+})();
 const initialHash = location.hash.replace("#", "");
 if (initialHash) switchView(initialHash, false);
 setTimeout(() => { document.getElementById("toast").style.display = "none"; }, 12000);
