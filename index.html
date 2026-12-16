@@ -174,29 +174,29 @@ footer{color:var(--muted);font-size:12.5px;margin-top:auto;border-top:1px solid 
           <p class="sub">Confidential On-Chain Payroll Powered by Zama FHE on BNB Smart Chain</p>
         </div>
         <div>
-          <button class="btn" data-nav="roster">👥 Open Roster</button>
-          <button class="btn primary" data-nav="batches">▤ View Batch #01</button>
+          <button class="btn" id="headAction1" data-nav="roster">👥 Open Roster</button>
+          <button class="btn primary" id="headAction2" data-nav="batches">▤ View Batch #01</button>
         </div>
       </div>
 
       <section class="cards">
         <div class="card">
-          <div class="label">🔒 Encrypted Company Vault</div>
+          <div class="label" id="card1Label">🔒 Encrypted Company Vault</div>
           <div class="row"><div class="big"><span class="total-value">••••••</span> 🔒</div>
             <button class="mini decrypt-total-btn">👁 Decrypt Total (Wallet)</button></div>
-          <div class="foot">Funded with 10 cUSDCMock (encrypted wrap) · Contract
+          <div class="foot" id="card1Foot">Funded with 10 cUSDCMock (encrypted wrap) · Contract
             <a class="mono" href="https://testnet.bscscan.com/address/0x2d78729d1a2f65927dd535f67d09d71d0fcedcb5" target="_blank" rel="noopener">0x2d78…dcb5</a></div>
         </div>
         <div class="card">
-          <div class="label">👥 Active Employees</div>
-          <div class="big">3 Employees</div>
-          <div class="foot">Demo wallets on BSC testnet · salaries submitted encrypted, claimed on-chain</div>
+          <div class="label" id="card2Label">👥 Active Employees</div>
+          <div class="big" id="card2Big">3 Employees</div>
+          <div class="foot" id="card2Foot">Demo wallets on BSC testnet · salaries submitted encrypted, claimed on-chain</div>
         </div>
         <div class="card">
-          <div class="label">▤ Payroll Batch #01</div>
+          <div class="label" id="card3Label">▤ Payroll Batch #01</div>
           <div class="big">•••••• <span style="font-size:16px" class="currency-label">cUSDCMock</span>
             <span class="chip">Finalized · 3/3 Claimed</span></div>
-          <div class="foot">Run 1 finalized on BSC testnet · total computed on encrypted values, never decrypted publicly</div>
+          <div class="foot" id="card3Foot">Run 1 finalized on BSC testnet · total computed on encrypted values, never decrypted publicly</div>
         </div>
       </section>
 
@@ -503,21 +503,29 @@ const TXS = [
 const ROLES = {
   employer: { title: "HR Admin / Employer", wallet: "0x41cA…E140",
     banner: "Viewing as <b>HR Admin / Employer</b>: you submitted the encrypted salaries and can decrypt the payroll <b>total</b> for compliance — individual amounts stay sealed even from this console's public view.",
+    cards: ["🔒 Encrypted Company Vault", "👥 Active Employees", null, "Demo wallets on BSC testnet · salaries submitted encrypted, claimed on-chain", "▤ Payroll Batch #01", "Run 1 finalized · you may decrypt the total with your wallet signature"],
+    head: [["👥 Open Roster", "roster"], ["▤ View Batch #01", "batches"]],
     note: "Employer view: roster metadata + encrypted amounts. Use Decrypt Total (Wallet) to sign in MetaMask and reveal the total only in this browser.",
     acl: [["Payroll total", true], ["Own submitted salary inputs (off-chain records)", true],
           ["Employee salary ciphertexts on-chain", false], ["Other companies' payrolls", false]] },
   observer: { title: "Public Observer", wallet: "not connected",
     banner: "Viewing as <b>Public Observer</b>: this is everything BscScan shows — wallets, timing, events. <b>No amount is visible anywhere.</b>",
+    cards: ["🔒 Vault (Sealed to You)", "👥 Public Wallets", null, "Metadata only · no salary, total, or name is visible to observers", "▤ Payroll Batch #01 (Metadata)", "Finalized · amounts and total are sealed ciphertexts to observers"],
+    head: [["⛓ View Public Proof", "batches"], ["🛡 What Is Sealed?", "disclosure"]],
     note: "Observer view: metadata only. Every amount cell is an FHE ciphertext handle on-chain.",
     acl: [["Wallet addresses & claim events", true], ["Salary amounts", false],
           ["Payroll total", false], ["Employee names", false]] },
   employee: { title: "Employee (Employee 1)", wallet: "0x2A9F…B122",
     banner: "Viewing as <b>Employee 1</b>: you can decrypt <b>only your own</b> salary with your wallet key. Colleagues' amounts and the company total stay sealed.",
+    cards: ["🔒 Company Vault (Sealed to You)", "👤 Your Payslip", "Employee 1", "Only your salary is decryptable by your wallet · colleagues and total stay sealed", "▤ Your Batch #01 Claim", "Claimed on-chain · use View Slip in the roster to decrypt your amount"],
+    head: [["👤 My Payslip", "roster"], ["🛡 My Access", "disclosure"]],
     note: "Employee view: your row is highlighted. Total decryption is sealed for this role; only the employer/auditor wallet holds that ACL grant.",
     acl: [["Your own salary", true], ["Colleagues' salaries", false],
           ["Payroll total", false], ["Vault balance", false]] },
   auditor: { title: "Auditor", wallet: "0x41cA…E140",
     banner: "Viewing as <b>Auditor</b>: selective disclosure grants decryption of the payroll <b>total</b> only — enough for compliance, without exposing any individual's pay. (In this demo the auditor wallet is the same as the employer wallet.)",
+    cards: ["🔒 Vault Funding (Public Wrap)", "👥 Employees (Sealed Rows)", null, "Individual salaries sealed · total-only selective disclosure", "∑ Batch #01 Total", "Decrypt the total with the auditor wallet · individual pay stays sealed"],
+    head: [["∑ Audit Disclosure", "disclosure"], ["⛓ View Proof Txs", "batches"]],
     note: "Auditor view: total-only disclosure. Individual rows remain encrypted; the total is proven against the same ciphertexts employees claimed from.",
     acl: [["Payroll total", true], ["Individual salaries", false],
           ["Employee names", false], ["Vault funding amount (public wrap)", true]] }
@@ -576,7 +584,9 @@ function renderRoster() {
       <td class="status">${e.claimed ? "● Claimed" : "○ Pending (local)"}</td>
       <td class="mono">${e.submitTx ? `<a href="${EXPLORER}${e.submitTx}" target="_blank" rel="noopener">submit ↗</a><br>
         <a href="${EXPLORER}${e.claimTx}" target="_blank" rel="noopener">claim ↗</a>` : "not on-chain yet"}</td>
-      <td><button class="mini" data-slip="${e.wallet}" title="Connect this employee wallet and decrypt only this salary">View Slip</button>${e.local ? `<button class="mini" data-remove="${e.wallet}">Remove</button>` : ""}</td>
+      <td>${role === "employer" || mine
+        ? `<button class="mini" data-slip="${e.wallet}" title="Connect this employee wallet and decrypt only this salary">View Slip</button>`
+        : `<button class="mini" disabled title="${role === "observer" ? "Observers cannot decrypt any salary" : role === "auditor" ? "Auditors decrypt the total only, never individual salaries" : "Only this employee can decrypt their own slip"}">🔒 Sealed</button>`}${e.local && role === "employer" ? `<button class="mini" data-remove="${e.wallet}">Remove</button>` : ""}</td>
     </tr>`;
   }).join("") || '<tr><td colspan="6" style="color:var(--muted)">No wallet matches your search.</td></tr>';
   body.querySelectorAll("[data-slip]").forEach(b => b.addEventListener("click", () => viewSlip(b.dataset.slip)));
@@ -606,11 +616,36 @@ function renderRole() {
   document.getElementById("aclList").innerHTML = aclHtml;
   document.getElementById("dashAclPreview").innerHTML = aclHtml;
 
+  document.body.dataset.role = role;
+  document.getElementById("card1Label").textContent = r.cards[0];
+  document.getElementById("card2Label").textContent = r.cards[1];
+  document.getElementById("card2Big").textContent = r.cards[2] || (EMPLOYEES.length + " Employees");
+  document.getElementById("card2Foot").textContent = r.cards[3];
+  document.getElementById("card3Label").textContent = r.cards[4];
+  document.getElementById("card3Foot").textContent = r.cards[5];
+  [["headAction1", r.head[0]], ["headAction2", r.head[1]]].forEach(([id, [label, view]]) => {
+    const b = document.getElementById(id); b.textContent = label; b.dataset.nav = view;
+  });
+  const isEmployer = role === "employer";
+  const runBtn = document.getElementById("runBatchBtn");
+  runBtn.disabled = !isEmployer || liveBusy;
+  runBtn.title = isEmployer ? "Connect the employer wallet and run a new encrypted payroll batch on BSC testnet (tBNB gas required)"
+                             : "Only the HR Admin / Employer role can run payroll — switch role to Employer";
+  const topBtn = document.getElementById("topupBtn");
+  topBtn.disabled = !isEmployer || liveBusy;
+  topBtn.title = isEmployer ? "Mint, approve, and wrap cUSDCMock into the VeilPay vault via the employer wallet (BSC testnet, tBNB gas required)"
+                             : "Only the HR Admin / Employer role can top up the vault — switch role to Employer";
+  const addBtn = document.getElementById("addEmployeeBtn");
+  addBtn.disabled = !isEmployer;
+  addBtn.title = isEmployer ? "Add an employee wallet and salary to the local roster for the next payroll run"
+                            : "Only the HR Admin / Employer role can add employees — switch role to Employer";
+  document.getElementById("exportBtn").disabled = role === "observer";
+  document.getElementById("exportBtn").title = role === "observer" ? "Observers see public metadata only — roster export is sealed" : "Export the encrypted roster as CSV";
   const canTotal = role === "employer" || role === "auditor";
   const btnLabel = role === "auditor" ? "👁 Decrypt Total (Auditor Wallet)" : "👁 Decrypt Total (Wallet)";
   document.querySelectorAll(".decrypt-total-btn").forEach(btn => {
     btn.disabled = !canTotal;
-    btn.textContent = btnLabel;
+    btn.textContent = canTotal ? btnLabel : "🔒 Total Sealed for This Role";
     btn.title = canTotal ? "Connect the employer/auditor wallet, sign the Zama decryption permit, and reveal the latest run total in this browser"
                          : "This role has no decryption grant for the total";
   });
